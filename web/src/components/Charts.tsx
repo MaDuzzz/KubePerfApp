@@ -168,7 +168,7 @@ export const TimeSeriesChart: React.FC<{
   const plotH = h - padT - padB;
 
   const maxLat = Math.max(stopP95MS * 1.4, ...data.map((d) => d.all.p99_ms), 1000);
-  const maxTPS = Math.max(1000, ...data.map((d) => Math.max(d.all.target_tps, d.all.achieved_tps)) * 1.15);
+  const maxTPS = Math.max(1000, ...data.map((d) => Math.max(d.all.target_tps, d.all.achieved_tps) * 1.15));
 
   const xOf = (i: number) => padL + (i / Math.max(1, data.length - 1)) * plotW;
   const yLat = (v: number) => padT + plotH - (Math.min(maxLat, v) / maxLat) * plotH;
