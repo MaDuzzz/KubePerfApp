@@ -535,11 +535,17 @@ func simulateTick(now time.Time, elapsed int, targetTPS float64, flows []FlowDef
 		totalErrReqs += ach * errPct / 100
 		w := f.WeightPct / 100.0
 		sumP50 += p50 * w
-		sumP90 += p90 * w
+		sumP90 += p90 * w * (1 + stress*1.15)
 		sumP95 += p95 * w * (1 + stress*1.65)
 		sumP99 += p99 * w * (1 + stress*1.85)
 		sumAvg += ((p50 + p90) / 2) * w
 	}
+
+	// Enforce monotonic percentiles: p50 <= p90 <= p95 <= p99
+	p50Final := round2(sumP50)
+	p90Final := round2(math.Max(p50Final, sumP90))
+	p95Final := round2(math.Max(p90Final, math.Min(4500, sumP95)))
+	p99Final := round2(math.Max(p95Final, math.Min(5900, sumP99)))
 
 	overallErr := 0.0
 	if totalAch > 0 {
@@ -554,10 +560,10 @@ func simulateTick(now time.Time, elapsed int, targetTPS float64, flows []FlowDef
 			TargetTPS:    round2(targetTPS),
 			AchievedTPS:  round2(totalAch),
 			DroppedTPS:   round2(totalDrop),
-			P50MS:        round2(sumP50),
-			P90MS:        round2(sumP90),
-			P95MS:        round2(math.Min(4500, sumP95)),
-			P99MS:        round2(math.Min(5900, sumP99)),
+			P50MS:        p50Final,
+			P90MS:        p90Final,
+			P95MS:        p95Final,
+			P99MS:        p99Final,
 			AvgMS:        round2(sumAvg),
 			ErrorRatePct: round2(overallErr),
 			StatusCounts: statusCounts,

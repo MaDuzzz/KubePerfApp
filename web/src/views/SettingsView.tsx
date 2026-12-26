@@ -42,8 +42,8 @@ export const SettingsView: React.FC<{ namespace: string }> = ({ namespace }) => 
         </div>
       </header>
       <div className="view-scroll">
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
-          <div className="card">
+        <div className="grid-2col-eq">
+          <div className="card anim-card delay-1">
             <div className="card-head">
               <div className="card-title">⬡ Kubernetes Cluster (Read-only RBAC)</div>
               <span className="pill pill-blue">ServiceAccount / Kubeconfig</span>
@@ -59,8 +59,8 @@ export const SettingsView: React.FC<{ namespace: string }> = ({ namespace }) => 
             {k8sMsg && <div className="mono" style={{ marginTop: 8, fontSize: 11, color: 'var(--cyan-text)' }}>{k8sMsg}</div>}
           </div>
 
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-            <div className="card">
+          <div className="stack-col">
+            <div className="card anim-card delay-2" style={{ flex: 1 }}>
               <div className="card-head">
                 <div className="card-title">📊 Prometheus Datasource (Auto-build Panel)</div>
                 <span className="pill pill-green">Adapter Pattern</span>
@@ -73,7 +73,7 @@ export const SettingsView: React.FC<{ namespace: string }> = ({ namespace }) => 
               {promMsg && <div className="mono" style={{ marginTop: 8, fontSize: 11, color: 'var(--green-text)' }}>{promMsg}</div>}
             </div>
 
-            <div className="card">
+            <div className="card anim-card delay-3" style={{ flex: 1 }}>
               <div className="card-head">
                 <div className="card-title">✦ Local LLM (Ollama / vLLM OpenAI-compatible)</div>
                 <span className="pill pill-violet">Air-gapped</span>

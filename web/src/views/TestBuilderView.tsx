@@ -53,8 +53,8 @@ export const TestBuilderView: React.FC<Props> = ({ scenario, onChange, onSave, o
       </header>
 
       <div className="view-scroll">
-        <div style={{ display: 'grid', gridTemplateColumns: '1.25fr 0.9fr', gap: 14 }}>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <div className="grid-2col">
+          <div className="stack-col">
             {/* 1. Target */}
             <div className="card">
               <div className="card-head">
@@ -142,7 +142,7 @@ export const TestBuilderView: React.FC<Props> = ({ scenario, onChange, onSave, o
             </div>
 
             {/* 3. Traffic Mix */}
-            <div className="card">
+            <div className="card anim-card delay-3" style={{ flex: 1 }}>
               <div className="card-head">
                 <div className="card-title">3. Traffic Mix theo tỷ trọng thực tế (Weighted Flows)</div>
                 <span className={`pill ${Math.abs(totalWeight - 100) < 0.1 ? 'pill-green' : 'pill-amber'}`}>
@@ -190,12 +190,13 @@ export const TestBuilderView: React.FC<Props> = ({ scenario, onChange, onSave, o
           </div>
 
           {/* Right column */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-            <div className="card">
+          <div className="stack-col">
+            <div className="card anim-card delay-2" style={{ flex: 1.05 }}>
               <div className="card-head">
                 <div className="card-title">Dự báo Step-Ramp Load Shape <span className="tag-type">Preview</span></div>
               </div>
-              <svg viewBox="0 0 440 230" width="100%" height="225">
+              <div className="card-body-fill">
+              <svg viewBox="0 0 440 230" style={{ width: '100%', height: '100%', display: 'block' }} preserveAspectRatio="xMidYMid meet">
                 {[0, 0.25, 0.5, 0.75, 1].map((t) => (
                   <g key={t}>
                     <line x1="42" y1={24 + t * 172} x2="424" y2={24 + t * 172} stroke="var(--border)" />
@@ -208,12 +209,13 @@ export const TestBuilderView: React.FC<Props> = ({ scenario, onChange, onSave, o
                   const x = 48 + i * 46;
                   return (
                     <g key={i}>
-                      <rect x={x} y={196 - h} width="40" height={h} rx="3" fill="var(--blue)" opacity="0.7" />
+                      <rect className="svg-smooth-bar" x={x} y={196 - h} width="40" height={h} rx="3" fill="var(--blue)" opacity="0.78" />
                       <text x={x + 20} y={214} fill="var(--text-muted)" fontSize="9" textAnchor="middle" className="mono">{i * scenario.step_seconds}s</text>
                     </g>
                   );
                 })}
               </svg>
+              </div>
             </div>
 
             <div className="card" style={{ flex: 1 }}>

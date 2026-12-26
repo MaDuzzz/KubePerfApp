@@ -72,8 +72,8 @@ export const TopologyView: React.FC<Props> = ({ state, onStop, onOpenSpikes, onO
         </div>
       </header>
 
-      <div style={{ flex: 1, padding: '12px 16px', display: 'grid', gridTemplateColumns: '1fr 310px', gap: 12, overflow: 'hidden' }}>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 10, overflow: 'hidden' }}>
+      <div className="topo-layout">
+        <div className="topo-left">
           <TopologyMap
             edges={state.edges}
             services={state.services}
@@ -85,12 +85,13 @@ export const TopologyView: React.FC<Props> = ({ state, onStop, onOpenSpikes, onO
             onSaveLayout={handleSave}
             running={state.running}
           />
-          <div style={{ display: 'grid', gridTemplateColumns: '1.45fr 1fr 0.9fr', gap: 10, height: 158 }}>
-            <div className="card">
+          <div className="topo-bottom-strip">
+            <div className="card anim-card delay-1">
               <div className="card-head">
                 <div className="card-title">Waterfall đường đi Transfer <span className="tag-type">Waterfall</span></div>
               </div>
-              <WaterfallMini
+              <div className="card-body-fill">
+                <WaterfallMini
                 edges={[
                   { label: 'perf→gw', ms: state.services.find((s) => s.service === 'api-gateway')?.avg_hop_ms ?? 11, color: 'var(--blue)' },
                   { label: 'gw→transfer', ms: Math.min(400, state.services.find((s) => s.service === 'transfer-svc')?.avg_hop_ms ?? 137) * 0.4, color: 'var(--amber)' },
@@ -98,13 +99,15 @@ export const TopologyView: React.FC<Props> = ({ state, onStop, onOpenSpikes, onO
                   { label: 'acct→pg-core', ms: pgSvc?.avg_hop_ms ?? 1280, color: 'var(--rose)' },
                 ]}
               />
+              </div>
             </div>
 
-            <div className="card">
+            <div className="card anim-card delay-2">
               <div className="card-head">
                 <div className="card-title">So sánh Avg Hop <span className="tag-type">Bar</span></div>
               </div>
-              <svg viewBox="0 0 240 108" width="100%" height="104">
+              <div className="card-body-fill">
+              <svg viewBox="0 0 240 108" style={{ width: '100%', height: '100%', display: 'block' }} preserveAspectRatio="xMidYMid meet">
                 {(() => {
                   const items = [
                     { k: 'Redis', ms: state.edges.find((e) => e.id === 'inq-redis')?.avg_ms ?? 6, c: 'var(--green)' },
@@ -119,20 +122,22 @@ export const TopologyView: React.FC<Props> = ({ state, onStop, onOpenSpikes, onO
                     const x = 16 + idx * 44;
                     return (
                       <g key={it.k}>
-                        <rect x={x} y={86 - h} width="28" height={h} rx="3" fill={it.c} />
-                        <text x={x + 14} y={81 - h} fontSize="8.5" textAnchor="middle" fill="var(--text-sub)" className="mono">{formatLat(it.ms)}</text>
+                        <rect className="svg-smooth-bar" x={x} y={86 - h} width="28" height={h} rx="3" fill={it.c} />
+                        <text className="svg-smooth-text mono" x={x + 14} y={81 - h} fontSize="8.5" textAnchor="middle" fill="var(--text-sub)">{formatLat(it.ms)}</text>
                         <text x={x + 14} y={100} fontSize="8.6" textAnchor="middle" fill="var(--text-muted)">{it.k}</text>
                       </g>
                     );
                   });
                 })()}
               </svg>
+              </div>
             </div>
 
-            <div className="card">
+            <div className="card anim-card delay-3">
               <div className="card-head">
                 <div className="card-title">DB Pool <span className="tag-type">Gauge</span></div>
               </div>
+              <div className="card-body-fill">
               <ArcGauge
                 value={pgSvc?.db_conns_pct ?? 98}
                 max={100}
@@ -140,6 +145,7 @@ export const TopologyView: React.FC<Props> = ({ state, onStop, onOpenSpikes, onO
                 label={`Queue: ${pgSvc?.db_wait_queue ?? 44}`}
                 danger={(pgSvc?.db_conns_pct ?? 0) >= 85}
               />
+              </div>
             </div>
           </div>
         </div>

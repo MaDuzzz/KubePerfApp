@@ -117,18 +117,22 @@ export const App: React.FC = () => {
       <main className="main-col">
         {!state ? (
           <div style={{ padding: 40, color: 'var(--text-sub)' }}>Đang kết nối KubePulse Perf backend...</div>
-        ) : page === 'builder' ? (
-          <TestBuilderView scenario={state.scenario} onChange={handleScenarioChange} onSave={handleSaveScenario} onStart={handleStart} running={state.running} />
-        ) : page === 'warroom' ? (
-          <WarRoomView state={state} onStop={handleStop} onOpenTopology={() => setPage('topology')} onOpenSpikes={() => setPage('spikes')} />
-        ) : page === 'topology' ? (
-          <TopologyView state={state} onStop={handleStop} onOpenSpikes={() => setPage('spikes')} onOpenAI={() => setPage('ai')} />
-        ) : page === 'spikes' ? (
-          <SpikesView state={state} onOpenAI={() => setPage('ai')} />
-        ) : page === 'ai' ? (
-          <AIReportView state={state} onAnalyze={handleAnalyze} onReTest={handleStart} />
         ) : (
-          <SettingsView namespace={state.scenario.namespace} />
+          <div key={page} className="page-transition">
+            {page === 'builder' ? (
+              <TestBuilderView scenario={state.scenario} onChange={handleScenarioChange} onSave={handleSaveScenario} onStart={handleStart} running={state.running} />
+            ) : page === 'warroom' ? (
+              <WarRoomView state={state} onStop={handleStop} onOpenTopology={() => setPage('topology')} onOpenSpikes={() => setPage('spikes')} />
+            ) : page === 'topology' ? (
+              <TopologyView state={state} onStop={handleStop} onOpenSpikes={() => setPage('spikes')} onOpenAI={() => setPage('ai')} />
+            ) : page === 'spikes' ? (
+              <SpikesView state={state} onOpenAI={() => setPage('ai')} />
+            ) : page === 'ai' ? (
+              <AIReportView state={state} onAnalyze={handleAnalyze} onReTest={handleStart} />
+            ) : (
+              <SettingsView namespace={state.scenario.namespace} />
+            )}
+          </div>
         )}
       </main>
     </div>

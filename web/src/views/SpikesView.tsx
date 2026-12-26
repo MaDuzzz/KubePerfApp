@@ -58,8 +58,8 @@ export const SpikesView: React.FC<Props> = ({ state, onOpenAI }) => {
           )}
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: '1.22fr 0.98fr', gap: 12, flex: 1 }}>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <div className="grid-2col">
+          <div className="stack-col">
             <div className="card">
               <div className="card-head">
                 <div className="card-title">Top Error Signatures (Deduplicated)</div>
@@ -121,7 +121,7 @@ export const SpikesView: React.FC<Props> = ({ state, onOpenAI }) => {
             </div>
             {anom ? (
               <>
-                <div className="diff-box mono" style={{ flex: 1, maxHeight: 340 }}>
+                <div className="diff-box mono" style={{ flex: 1 }}>
                   {JSON.stringify({ code: anom.anomaly_code, severity: anom.severity, trigger: anom.trigger_msg, load_metrics: anom.load_metrics, k8s_delta: anom.k8s_metrics_delta }, null, 2)}
                 </div>
                 <div>

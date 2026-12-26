@@ -224,7 +224,10 @@ export const TopologyMap: React.FC<Props> = ({
           <marker id="mk-m" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse"><path d="M0 1 L10 5 L0 9 z" fill="var(--text-muted)" /></marker>
         </defs>
 
-        <g transform={`translate(${pan.x}, ${pan.y}) scale(${zoom})`}>
+        <g
+          transform={`translate(${pan.x}, ${pan.y}) scale(${zoom})`}
+          style={{ transition: dragNode || panning ? 'none' : 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)' }}
+        >
           {/* Read-only auto-routed Bezier edges */}
           {visibleEdges.map((e) => {
             const sDef = nodeMap.get(e.source);
@@ -265,6 +268,7 @@ export const TopologyMap: React.FC<Props> = ({
                   strokeDasharray={e.status === 'mocked' ? '5 4' : undefined}
                   markerEnd={marker}
                   opacity={isSel ? 1 : 0.88}
+                  style={{ transition: 'stroke 320ms ease, stroke-width 300ms ease, opacity 220ms ease' }}
                 />
                 {/* Animated white packet particles proportional to TPS */}
                 {pathEl && pathLen > 0 && Array.from({ length: pCount }).map((_, idx) => {
@@ -329,7 +333,7 @@ export const TopologyMap: React.FC<Props> = ({
                   setDragNode({ id: n.id, startX: ev.clientX, startY: ev.clientY, origX: pos.x, origY: pos.y });
                 }}
               >
-                <rect width={n.width} height={n.height} rx="11" fill={st.bg} stroke={st.stroke} strokeWidth={dragNode?.id === n.id ? 2.4 : 1.7} />
+                <rect width={n.width} height={n.height} rx="11" fill={st.bg} stroke={st.stroke} strokeWidth={dragNode?.id === n.id ? 2.4 : 1.7} style={{ transition: 'fill 300ms ease, stroke 300ms ease, stroke-width 150ms ease' }} />
                 <text x="11" y="19" fill={st.text} fontSize="8.8" fontWeight="800">{n.role}</text>
                 {/* 6-dot drag grip handle */}
                 <g fill="var(--text-muted)">

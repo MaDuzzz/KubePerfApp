@@ -78,9 +78,9 @@ export const AIReportView: React.FC<Props> = ({ state, onAnalyze, onReTest }) =>
           </div>
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1.15fr', gap: 12 }}>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-            <div className="card">
+        <div className="grid-2col-eq">
+          <div className="stack-col">
+            <div className="card anim-card delay-1">
               <div className="card-head"><div className="card-title">1. Giả thuyết nguyên nhân gốc (Root Causes)</div></div>
               {report?.root_causes.map((rc, i) => (
                 <div key={i} style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderLeft: `3px solid ${rc.severity === 'high' ? 'var(--rose)' : 'var(--amber)'}`, borderRadius: 8, padding: 10, marginBottom: 8 }}>
@@ -109,8 +109,8 @@ export const AIReportView: React.FC<Props> = ({ state, onAnalyze, onReTest }) =>
             </div>
           </div>
 
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-            <div className="card">
+          <div className="stack-col">
+            <div className="card anim-card delay-2">
               <div className="card-head"><div className="card-title">3. Đề xuất Sizing &amp; HPA Tuning</div><span className="pill pill-green">Ước tính +65% Capacity</span></div>
               <table>
                 <thead><tr><th>Resource</th><th>Hiện tại</th><th>Đề xuất</th><th>Tác động</th></tr></thead>
