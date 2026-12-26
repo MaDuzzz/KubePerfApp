@@ -32,6 +32,10 @@ export async function stopRun(): Promise<void> {
   await fetch('/api/runs/stop', { method: 'POST' });
 }
 
+export async function clearRun(): Promise<void> {
+  await fetch('/api/runs/clear', { method: 'POST' });
+}
+
 export async function getTopologyLayout(key: string): Promise<{ nodes: Record<string, { x: number; y: number }>; zoom: number }> {
   const res = await fetch(`/api/topology/layout?key=${encodeURIComponent(key)}`);
   return res.json();

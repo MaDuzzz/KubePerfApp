@@ -21,40 +21,38 @@ export const Sidebar: React.FC<Props> = ({ active, onSelect, theme, onTheme, hea
           </svg>
         </div>
         <div>
-          <div className="brand-title">KubePulse Perf</div>
-          <div className="brand-sub">K8s Load &amp; AI Studio</div>
+          <div className="brand-title">KubePulse</div>
+          <div className="brand-sub">K8s Perf Studio</div>
         </div>
       </div>
 
-      <div className="nav-group">Kiểm thử hiệu năng</div>
+      <div className="nav-group">Load Testing</div>
       <button className={`nav-item ${active === 'builder' ? 'active' : ''}`} onClick={() => onSelect('builder')}>
-        <span>⚡</span> Test Builder &amp; Traffic Mix
+        <span>⚡</span> Builder
       </button>
       <button className={`nav-item ${active === 'warroom' ? 'active live' : ''}`} onClick={() => onSelect('warroom')}>
-        <span>◉</span> Live War Room
+        <span>◉</span> War Room
         {running && <span className="nav-badge badge-rose">LIVE</span>}
       </button>
       <button className={`nav-item ${active === 'topology' ? 'active map' : ''}`} onClick={() => onSelect('topology')}>
-        <span>☍</span> Live Packet Topology
-        <span className="nav-badge badge-cyan">MAP</span>
+        <span>☍</span> Topology
       </button>
       <button className={`nav-item ${active === 'spikes' ? 'active' : ''}`} onClick={() => onSelect('spikes')}>
-        <span>⚠</span> Spikes &amp; Error Inspector
+        <span>⚠</span> Spikes
         {spikeCount > 0 && <span className="nav-badge badge-rose">{spikeCount}</span>}
       </button>
 
-      <div className="nav-group">Phân tích &amp; Cấu hình</div>
+      <div className="nav-group">Insights</div>
       <button className={`nav-item ${active === 'ai' ? 'active ai' : ''}`} onClick={() => onSelect('ai')}>
-        <span>✦</span> AI Optimization Report
-        <span className="nav-badge badge-violet">LLM</span>
+        <span>✦</span> AI Report
       </button>
       <button className={`nav-item ${active === 'settings' ? 'active' : ''}`} onClick={() => onSelect('settings')}>
-        <span>⚙</span> K8s / Datasource / API
+        <span>⚙</span> Settings
       </button>
 
       <div className="theme-switch">
         <button className={`ts-btn ${theme === 'light' ? 'active' : ''}`} onClick={() => onTheme('light')}>
-          ☀ Soft Light
+          ☀ Light
         </button>
         <button className={`ts-btn ${theme === 'dark' ? 'active' : ''}`} onClick={() => onTheme('dark')}>
           ☾ Dark
@@ -62,19 +60,19 @@ export const Sidebar: React.FC<Props> = ({ active, onSelect, theme, onTheme, hea
       </div>
 
       <div className="status-box">
-        <div className="status-box-title">Triển khai 2 Containers</div>
+        <div className="status-box-title">System</div>
         <div className="status-row">
-          <span><span className="dot dot-ok" />perf-app (Go+React)</span>
+          <span><span className="dot dot-ok" />App</span>
           <span className="mono" style={{ color: 'var(--green-text)' }}>OK</span>
         </div>
         <div className="status-row">
-          <span><span className={`dot ${health?.timescaledb ? 'dot-ok' : 'dot-warn'}`} />timescaledb (pg16)</span>
+          <span><span className={`dot ${health?.timescaledb ? 'dot-ok' : 'dot-warn'}`} />TimescaleDB</span>
           <span className="mono" style={{ color: health?.timescaledb ? 'var(--green-text)' : 'var(--amber-text)' }}>
             {health?.timescaledb ? 'OK' : 'MEM'}
           </span>
         </div>
-        <div className="status-row" style={{ marginTop: 5, paddingTop: 5, borderTop: '1px solid var(--border)' }}>
-          <span><span className={`dot ${health?.k8s_connected ? 'dot-ok' : 'dot-warn'}`} />K8s Read-only</span>
+        <div className="status-row" style={{ marginTop: 6, paddingTop: 6, borderTop: '1px solid var(--border)' }}>
+          <span><span className={`dot ${health?.k8s_connected ? 'dot-ok' : 'dot-warn'}`} />Kubernetes</span>
           <span className="mono">{health?.k8s_connected ? 'ON' : 'DEMO'}</span>
         </div>
         <div className="status-row">

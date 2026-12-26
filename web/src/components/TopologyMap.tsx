@@ -4,26 +4,26 @@ import { formatLat } from './Charts';
 
 export interface NodeDef {
   id: string;
-  role: string;
+  badge: string;
   title: string;
-  subtitle?: string;
   width: number;
   height: number;
   defaultX: number;
   defaultY: number;
 }
 
+// Spacious 5-column layout (120px+ gaps between every connected node so badges never overlap)
 export const DEFAULT_NODES: NodeDef[] = [
-  { id: 'perf-app', role: '⚡ LOAD GENERATOR', title: 'perf-app', width: 146, height: 86, defaultX: 28, defaultY: 235 },
-  { id: 'api-gateway', role: 'INGRESS / ENVOY', title: 'api-gateway', width: 142, height: 84, defaultX: 256, defaultY: 236 },
-  { id: 'inquiry-svc', role: '● SERVICE 1 · READ', title: 'inquiry-svc', width: 158, height: 80, defaultX: 500, defaultY: 108 },
-  { id: 'history-svc', role: '▲ SERVICE 2 · READ', title: 'history-svc', width: 158, height: 80, defaultX: 500, defaultY: 238 },
-  { id: 'transfer-svc', role: '✖ SERVICE 3 · WRITE', title: 'transfer-svc', width: 158, height: 82, defaultX: 500, defaultY: 368 },
-  { id: 'account-svc', role: 'SERVICE 4', title: 'account-svc', width: 130, height: 74, defaultX: 702, defaultY: 372 },
-  { id: 'redis-balance', role: 'CACHE', title: 'redis-balance', width: 146, height: 64, defaultX: 848, defaultY: 96 },
-  { id: 'postgres-ro', role: 'DB REPLICA (RO)', title: 'postgres-ro', width: 146, height: 68, defaultX: 848, defaultY: 214 },
-  { id: 'postgres-core', role: 'DB PRIMARY', title: 'postgres-core', width: 146, height: 78, defaultX: 848, defaultY: 370 },
-  { id: 'kafka-events', role: 'ASYNC / MOCK', title: 'kafka-events', width: 146, height: 64, defaultX: 848, defaultY: 468 },
+  { id: 'perf-app', badge: 'LOAD', title: 'perf-app', width: 164, height: 94, defaultX: 34, defaultY: 252 },
+  { id: 'api-gateway', badge: 'GATEWAY', title: 'api-gateway', width: 164, height: 94, defaultX: 320, defaultY: 252 },
+  { id: 'inquiry-svc', badge: 'READ', title: 'inquiry-svc', width: 174, height: 92, defaultX: 620, defaultY: 50 },
+  { id: 'history-svc', badge: 'READ', title: 'history-svc', width: 174, height: 92, defaultX: 620, defaultY: 253 },
+  { id: 'transfer-svc', badge: 'WRITE', title: 'transfer-svc', width: 174, height: 92, defaultX: 620, defaultY: 422 },
+  { id: 'account-svc', badge: 'SERVICE', title: 'account-svc', width: 164, height: 90, defaultX: 912, defaultY: 388 },
+  { id: 'kafka-events', badge: 'ASYNC', title: 'kafka-events', width: 164, height: 68, defaultX: 912, defaultY: 522 },
+  { id: 'redis-balance', badge: 'CACHE', title: 'redis-balance', width: 166, height: 82, defaultX: 1196, defaultY: 46 },
+  { id: 'postgres-ro', badge: 'DB RO', title: 'postgres-ro', width: 166, height: 86, defaultX: 1196, defaultY: 218 },
+  { id: 'postgres-core', badge: 'DB PRIMARY', title: 'postgres-core', width: 166, height: 90, defaultX: 1196, defaultY: 388 },
 ];
 
 function edgeColor(status: EdgeHopMetric['status']): string {
@@ -37,14 +37,17 @@ function edgeColor(status: EdgeHopMetric['status']): string {
 
 function particleCountForTPS(tps: number): number {
   if (tps <= 0) return 0;
-  // Log-scaled & capped at 8 particles/edge so 10,000+ TPS stays silky smooth 60 FPS!
-  return Math.max(1, Math.min(8, Math.round(Math.log10(tps + 1) * 2.5)));
+  return Math.max(1, Math.min(7, Math.round(Math.log10(tps + 1) * 2.2)));
 }
 
 function speedForTPS(tps: number): number {
   if (tps <= 0) return 0;
-  // Cycles per second along edge: higher TPS flows noticeably faster
-  return Math.max(0.18, Math.min(1.45, 0.14 + Math.log10(tps + 1) * 0.34));
+  return Math.max(0.16, Math.min(1.3, 0.12 + Math.log10(tps + 1) * 0.3));
+}
+
+function cubicPoint(t: number, p0: number, p1: number, p2: number, p3: number): number {
+  const u = 1 - t;
+  return u * u * u * p0 + 3 * u * u * t * p1 + 3 * u * t * t * p2 + t * t * t * p3;
 }
 
 interface Props {
@@ -60,7 +63,7 @@ interface Props {
 }
 
 export const TopologyMap: React.FC<Props> = ({
-  edges, services, flowFilter, selectedEdgeId, onSelectEdge, savedPositions, initialZoom = 1, onSaveLayout,
+  edges, services, flowFilter, selectedEdgeId, onSelectEdge, savedPositions, initialZoom = 1, onSaveLayout, running,
 }) => {
   const [positions, setPositions] = useState<Record<string, { x: number; y: number }>>(() => {
     const init: Record<string, { x: number; y: number }> = {};
@@ -85,8 +88,9 @@ export const TopologyMap: React.FC<Props> = ({
     }
   }, [savedPositions]);
 
-  // Smooth requestAnimationFrame clock for TPS-proportional white packet particles
+  // Animate packet dots ONLY while load test is actively running!
   useEffect(() => {
+    if (!running) return;
     let raf = 0;
     let last = performance.now();
     const step = (now: number) => {
@@ -97,7 +101,7 @@ export const TopologyMap: React.FC<Props> = ({
     };
     raf = requestAnimationFrame(step);
     return () => cancelAnimationFrame(raf);
-  }, []);
+  }, [running]);
 
   const nodeMap = new Map(DEFAULT_NODES.map((n) => [n.id, n]));
   const svcMap = new Map(services.map((s) => [s.service, s]));
@@ -127,7 +131,7 @@ export const TopologyMap: React.FC<Props> = ({
       setDragNode(null);
       onSaveLayout(positions, zoom);
       setSavedToast(true);
-      setTimeout(() => setSavedToast(false), 1600);
+      setTimeout(() => setSavedToast(false), 1400);
     }
     if (panning) setPanning(null);
   };
@@ -147,7 +151,7 @@ export const TopologyMap: React.FC<Props> = ({
     onSaveLayout(def, 1);
   };
 
-  const nodeStatusColors = (id: string): { bg: string; stroke: string; text: string } => {
+  const nodeColors = (id: string): { bg: string; stroke: string; text: string } => {
     const sv = svcMap.get(id);
     if (id === 'perf-app') return { bg: 'var(--node-blue-bg)', stroke: 'var(--blue)', text: 'var(--blue-text)' };
     if (id === 'kafka-events') return { bg: 'var(--node-muted-bg)', stroke: 'var(--text-muted)', text: 'var(--text-sub)' };
@@ -167,13 +171,14 @@ export const TopologyMap: React.FC<Props> = ({
       style={{
         position: 'relative',
         flex: 1,
+        minHeight: 0,
         background: 'var(--canvas)',
         backgroundImage: 'radial-gradient(var(--canvas-dot) 1px, transparent 1px)',
         backgroundSize: '24px 24px',
         border: '1px solid var(--border-strong)',
         borderRadius: 12,
         overflow: 'hidden',
-        cursor: dragNode ? 'grabbing' : panning ? 'grabbing' : 'grab',
+        cursor: dragNode || panning ? 'grabbing' : 'grab',
         userSelect: 'none',
       }}
       onWheel={handleWheel}
@@ -181,36 +186,40 @@ export const TopologyMap: React.FC<Props> = ({
       onPointerUp={handlePointerUp}
       onPointerLeave={handlePointerUp}
     >
-      {/* Top HUD */}
-      <div style={{ position: 'absolute', top: 10, left: 12, right: 12, display: 'flex', justifyContent: 'space-between', pointerEvents: 'none', zIndex: 5 }}>
-        <div style={{ display: 'flex', gap: 12, background: 'var(--card)', border: '1px solid var(--border)', borderRadius: 8, padding: '5px 11px', fontSize: 10.5, color: 'var(--text-sub)', alignItems: 'center' }}>
-          <span style={{ display: 'flex', alignItems: 'center', gap: 5 }}><span style={{ width: 12, height: 3, background: 'var(--green)', borderRadius: 2 }} />&lt;100ms</span>
-          <span style={{ display: 'flex', alignItems: 'center', gap: 5 }}><span style={{ width: 12, height: 3, background: 'var(--amber)', borderRadius: 2 }} />150ms–1s</span>
-          <span style={{ display: 'flex', alignItems: 'center', gap: 5 }}><span style={{ width: 12, height: 3, background: 'var(--rose)', borderRadius: 2 }} />&gt;1s (Nghẽn)</span>
-          <span style={{ display: 'flex', alignItems: 'center', gap: 5 }}><span style={{ width: 8, height: 8, borderRadius: '50%', background: '#fff', border: '1.5px solid #334155' }} />Chấm trắng = mật độ &amp; tốc độ theo TPS</span>
+      {/* Clean top HUD */}
+      <div style={{ position: 'absolute', top: 12, left: 14, right: 14, display: 'flex', justifyContent: 'space-between', alignItems: 'center', pointerEvents: 'none', zIndex: 5 }}>
+        <div style={{ display: 'flex', gap: 14, background: 'var(--card)', border: '1px solid var(--border)', borderRadius: 8, padding: '6px 13px', fontSize: 11.5, color: 'var(--text-sub)', alignItems: 'center' }}>
+          <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}><span style={{ width: 12, height: 2.5, background: 'var(--green)', borderRadius: 2 }} />&lt;100ms</span>
+          <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}><span style={{ width: 12, height: 2.5, background: 'var(--amber)', borderRadius: 2 }} />150ms–1s</span>
+          <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}><span style={{ width: 12, height: 2.5, background: 'var(--rose)', borderRadius: 2 }} />&gt;1s</span>
+          <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <span style={{ width: 7, height: 7, borderRadius: '50%', background: running ? '#fff' : 'var(--text-muted)', border: '1.5px solid #334155' }} />
+            {running ? 'Live Packets (TPS)' : 'Idle — No Traffic'}
+          </span>
         </div>
-        <div style={{ background: 'var(--card)', border: '1px solid rgba(245,158,11,0.38)', color: 'var(--amber-text)', borderRadius: 8, padding: '5px 10px', fontSize: 10.3, fontWeight: 700 }} className="mono">
-          🔒 Đường nối Read-only · Kéo thả node tự do
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+          {savedToast && (
+            <span className="pill pill-green" style={{ fontSize: 10.8 }}>Layout Saved</span>
+          )}
+          <span className="pill pill-amber" style={{ fontSize: 10.8 }}>Edges Locked · Drag Nodes</span>
         </div>
       </div>
 
       {/* Floating Zoom / Layout Toolbar */}
-      <div style={{ position: 'absolute', top: 48, right: 12, zIndex: 6, background: 'var(--card)', border: '1px solid var(--border-strong)', borderRadius: 9, padding: 4, display: 'flex', flexDirection: 'column', gap: 3, boxShadow: '0 6px 18px rgba(0,0,0,0.2)' }}>
-        <button className="btn" style={{ padding: '4px 8px', justifyContent: 'center' }} onClick={() => setZoom((z) => Math.min(2.2, Number((z + 0.15).toFixed(2))))} title="Zoom in">+</button>
-        <div className="mono" style={{ fontSize: 9.2, textAlign: 'center', color: 'var(--cyan-text)', fontWeight: 700 }}>{Math.round(zoom * 100)}%</div>
-        <button className="btn" style={{ padding: '4px 8px', justifyContent: 'center' }} onClick={() => setZoom((z) => Math.max(0.55, Number((z - 0.15).toFixed(2))))} title="Zoom out">−</button>
-        <button className="btn" style={{ padding: '4px 8px', justifyContent: 'center', fontSize: 11 }} onClick={() => { setZoom(1); setPan({ x: 0, y: 0 }); }} title="Fit screen">⊡</button>
-        <button className="btn" style={{ padding: '4px 8px', justifyContent: 'center', fontSize: 11 }} onClick={resetLayout} title="Reset default layout">↺</button>
-        <button className="btn" style={{ padding: '4px 8px', justifyContent: 'center', fontSize: 10.5, borderColor: 'rgba(16,185,129,0.4)', color: 'var(--green-text)' }} onClick={() => { onSaveLayout(positions, zoom); setSavedToast(true); setTimeout(() => setSavedToast(false), 1600); }} title="Lưu tọa độ">
-          {savedToast ? '✓' : '💾'}
-        </button>
+      <div style={{ position: 'absolute', bottom: 14, right: 14, zIndex: 6, background: 'var(--card)', border: '1px solid var(--border-strong)', borderRadius: 10, padding: 4, display: 'flex', alignItems: 'center', gap: 4, boxShadow: '0 6px 18px rgba(0,0,0,0.22)' }}>
+        <button className="btn" style={{ padding: '5px 10px' }} onClick={() => setZoom((z) => Math.max(0.55, Number((z - 0.15).toFixed(2))))} title="Zoom Out">−</button>
+        <span className="mono" style={{ fontSize: 11.5, minWidth: 44, textAlign: 'center', color: 'var(--cyan-text)', fontWeight: 700 }}>{Math.round(zoom * 100)}%</span>
+        <button className="btn" style={{ padding: '5px 10px' }} onClick={() => setZoom((z) => Math.min(2.2, Number((z + 0.15).toFixed(2))))} title="Zoom In">+</button>
+        <button className="btn" style={{ padding: '5px 10px', fontSize: 11.5 }} onClick={() => { setZoom(1); setPan({ x: 0, y: 0 }); }} title="Fit">Fit</button>
+        <button className="btn" style={{ padding: '5px 10px', fontSize: 11.5 }} onClick={resetLayout} title="Reset Layout">Reset</button>
       </div>
 
       <svg
         ref={svgRef}
-        viewBox="0 0 1040 560"
+        viewBox="0 0 1394 615"
         width="100%"
         height="100%"
+        preserveAspectRatio="xMidYMid meet"
         onPointerDown={(ev) => {
           if (ev.target === svgRef.current) {
             setPanning({ startX: ev.clientX, startY: ev.clientY, origX: pan.x, origY: pan.y });
@@ -218,17 +227,25 @@ export const TopologyMap: React.FC<Props> = ({
         }}
       >
         <defs>
-          <marker id="mk-g" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 1 L10 5 L0 9 z" fill="var(--green)" /></marker>
-          <marker id="mk-a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 1 L10 5 L0 9 z" fill="var(--amber)" /></marker>
-          <marker id="mk-r" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path d="M0 1 L10 5 L0 9 z" fill="var(--rose)" /></marker>
-          <marker id="mk-m" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse"><path d="M0 1 L10 5 L0 9 z" fill="var(--text-muted)" /></marker>
+          {/* Delicate open chevron arrowheads (clean, never chunky) */}
+          {[
+            { id: 'ch-b', color: 'var(--blue)' },
+            { id: 'ch-g', color: 'var(--green)' },
+            { id: 'ch-a', color: 'var(--amber)' },
+            { id: 'ch-r', color: 'var(--rose)' },
+            { id: 'ch-m', color: 'var(--text-muted)' },
+          ].map((m) => (
+            <marker key={m.id} id={m.id} viewBox="0 0 10 10" refX="7.5" refY="5" markerWidth="8" markerHeight="8" orient="auto">
+              <path d="M 2 1.8 L 7.8 5 L 2 8.2" fill="none" stroke={m.color} strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" />
+            </marker>
+          ))}
         </defs>
 
         <g
           transform={`translate(${pan.x}, ${pan.y}) scale(${zoom})`}
           style={{ transition: dragNode || panning ? 'none' : 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)' }}
         >
-          {/* Read-only auto-routed Bezier edges */}
+          {/* Read-only auto-routed smooth Bezier edges */}
           {visibleEdges.map((e) => {
             const sDef = nodeMap.get(e.source);
             const tDef = nodeMap.get(e.target);
@@ -236,42 +253,74 @@ export const TopologyMap: React.FC<Props> = ({
             const tPos = positions[e.target];
             if (!sDef || !tDef || !sPos || !tPos) return null;
 
-            const sx = sPos.x + sDef.width;
-            const sy = sPos.y + sDef.height / 2;
-            const tx = tPos.x;
-            const ty = tPos.y + tDef.height / 2;
-            const dx = Math.max(36, Math.abs(tx - sx) * 0.45);
-            const d = `M ${sx} ${sy} C ${sx + dx} ${sy}, ${tx - dx} ${ty}, ${tx} ${ty}`;
+            // Slight vertical port spread when multiple edges leave or enter the same card
+            let syOff = 0;
+            let tyOff = 0;
+            if (e.id === 'inq-redis') syOff = -12;
+            if (e.id === 'inq-pgro') { syOff = 14; tyOff = -12; }
+            if (e.id === 'his-pgro') tyOff = 14;
+            if (e.id === 'trf-acct') syOff = -12;
+            if (e.id === 'trf-kafka') syOff = 20;
+
+            const sx = sPos.x + sDef.width + 2;
+            const sy = sPos.y + sDef.height / 2 + syOff;
+            const tx = tPos.x - 5;
+            const ty = tPos.y + tDef.height / 2 + tyOff;
+            const dx = Math.max(48, Math.abs(tx - sx) * 0.44);
+            const c1x = sx + dx;
+            const c1y = sy;
+            const c2x = tx - dx;
+            const c2y = ty;
+            const d = `M ${sx} ${sy} C ${c1x} ${c1y}, ${c2x} ${c2y}, ${tx} ${ty}`;
 
             const stroke = e.id === 'load-gw' ? 'var(--blue)' : edgeColor(e.status);
-            const marker = e.status === 'critical' ? 'url(#mk-r)' : e.status === 'warning' ? 'url(#mk-a)' : e.status === 'mocked' ? 'url(#mk-m)' : 'url(#mk-g)';
-            const isSel = selectedEdgeId === e.id;
-            const thickness = Math.max(2.2, Math.min(5.6, 1.8 + Math.log10(e.tps + 1) * 1.25));
-            const midX = (sx + tx) / 2;
-            const midY = (sy + ty) / 2;
+            const marker = e.id === 'load-gw'
+              ? 'url(#ch-b)'
+              : e.status === 'critical'
+                ? 'url(#ch-r)'
+                : e.status === 'warning'
+                  ? 'url(#ch-a)'
+                  : e.status === 'mocked'
+                    ? 'url(#ch-m)'
+                    : 'url(#ch-g)';
 
-            // Compute live white packet dots along path proportional to TPS!
-            const pCount = particleCountForTPS(e.tps);
-            const speed = speedForTPS(e.tps);
+            const isSel = selectedEdgeId === e.id;
+            const baseW = running ? Math.max(1.6, Math.min(3.2, 1.3 + Math.log10(e.tps + 1) * 0.65)) : 1.6;
+            const lineOpacity = isSel ? 1 : running ? 0.86 : 0.52;
+
+            // Exact midpoint on cubic Bezier curve
+            const midX = cubicPoint(0.5, sx, c1x, c2x, tx);
+            const midY = cubicPoint(0.5, sy, c1y, c2y, ty);
+
+            const pCount = running ? particleCountForTPS(e.tps) : 0;
+            const speed = running ? speedForTPS(e.tps) : 0;
             const pathEl = pathRefs.current[e.id];
             const pathLen = pathEl ? pathEl.getTotalLength() : 0;
 
             return (
               <g key={e.id} style={{ cursor: 'pointer' }} onClick={() => onSelectEdge(e)}>
-                <path d={d} fill="none" stroke="transparent" strokeWidth={18} />
+                <path d={d} fill="none" stroke="transparent" strokeWidth={20} />
+                {/* Subtle soft glow halo only while running or selected */}
+                {(running || isSel) && (
+                  <path d={d} fill="none" stroke={stroke} strokeWidth={baseW + 5} opacity={isSel ? 0.16 : 0.08} strokeLinecap="round" />
+                )}
                 <path
                   ref={(el) => { pathRefs.current[e.id] = el; }}
                   d={d}
                   fill="none"
                   stroke={stroke}
-                  strokeWidth={isSel ? thickness + 1.5 : thickness}
-                  strokeDasharray={e.status === 'mocked' ? '5 4' : undefined}
+                  strokeWidth={isSel ? baseW + 0.9 : baseW}
+                  strokeDasharray={e.status === 'mocked' ? '5 5' : undefined}
                   markerEnd={marker}
-                  opacity={isSel ? 1 : 0.88}
-                  style={{ transition: 'stroke 320ms ease, stroke-width 300ms ease, opacity 220ms ease' }}
+                  opacity={lineOpacity}
+                  strokeLinecap="round"
+                  style={{ transition: 'stroke 260ms ease, opacity 240ms ease' }}
                 />
-                {/* Animated white packet particles proportional to TPS */}
-                {pathEl && pathLen > 0 && Array.from({ length: pCount }).map((_, idx) => {
+                {/* Subtle source port dot */}
+                <circle cx={sx - 2} cy={sy} r="2.6" fill={stroke} opacity={lineOpacity} />
+
+                {/* White packet dots ONLY while running === true */}
+                {running && pathEl && pathLen > 0 && Array.from({ length: pCount }).map((_, idx) => {
                   const prog = ((tickPhase * speed + idx / pCount) % 1 + 1) % 1;
                   const pt = pathEl.getPointAtLength(prog * pathLen);
                   return (
@@ -279,48 +328,65 @@ export const TopologyMap: React.FC<Props> = ({
                       key={idx}
                       cx={pt.x}
                       cy={pt.y}
-                      r={e.tps > 300 ? 3.0 : 2.5}
+                      r={e.tps > 300 ? 3.0 : 2.4}
                       fill="var(--packet-fill)"
                       stroke="var(--packet-stroke)"
                       strokeWidth="0.6"
                     />
                   );
                 })}
-                {/* Connection avg latency pill badge */}
-                <g transform={`translate(${midX - 46}, ${midY - 22})`}>
-                  <rect width="92" height="30" rx="6" fill="var(--card)" stroke={stroke} strokeWidth={isSel ? 1.8 : 1.2} />
-                  <text x="46" y="13" fill={e.status === 'critical' ? 'var(--rose-text)' : e.status === 'warning' ? 'var(--amber-text)' : 'var(--text-strong)'} fontSize="9.8" fontWeight="800" textAnchor="middle" className="mono">
-                    avg {formatLat(e.avg_ms)}
+
+                {/* Compact crisp latency badge centered cleanly on the curve */}
+                <g transform={`translate(${midX - 48}, ${midY - 19})`}>
+                  <rect
+                    width="96"
+                    height="36"
+                    rx="8"
+                    fill="var(--card)"
+                    stroke={isSel ? stroke : 'var(--border-strong)'}
+                    strokeWidth={isSel ? 1.6 : 1}
+                    opacity={running || isSel ? 0.96 : 0.84}
+                  />
+                  <text
+                    x="48"
+                    y="15"
+                    fill={e.avg_ms === 0 ? 'var(--text-muted)' : e.status === 'critical' ? 'var(--rose-text)' : e.status === 'warning' ? 'var(--amber-text)' : 'var(--text-strong)'}
+                    fontSize="11.2"
+                    fontWeight="700"
+                    textAnchor="middle"
+                    className="mono"
+                  >
+                    {e.avg_ms > 0 ? formatLat(e.avg_ms) : '—'}
                   </text>
-                  <text x="46" y="24" fill="var(--text-muted)" fontSize="8.2" textAnchor="middle" className="mono">
-                    {e.label}
+                  <text x="48" y="29" fill="var(--text-muted)" fontSize="9.5" textAnchor="middle" className="mono">
+                    {running ? `${Math.round(e.tps)}/s` : e.label === 'idle' ? 'idle' : e.label}
                   </text>
                 </g>
               </g>
             );
           })}
 
-          {/* Draggable Component Nodes */}
+          {/* Draggable Nodes */}
           {DEFAULT_NODES.map((n) => {
             const pos = positions[n.id];
             if (!pos) return null;
-            const st = nodeStatusColors(n.id);
+            const st = nodeColors(n.id);
             const sv = svcMap.get(n.id);
             const line1 = n.id === 'perf-app'
-              ? `${Math.round(loadEdge?.tps ?? 0)} / ${Math.round(loadEdge?.target_tps ?? 0)} TPS`
+              ? running ? `${Math.round(loadEdge?.tps ?? 0)} / ${Math.round(loadEdge?.target_tps ?? 0)} TPS` : 'Idle · 0 TPS'
               : sv
-                ? `${sv.ready_replicas}/${sv.desired_replicas || sv.ready_replicas} pods · ${Math.round(sv.tps)} TPS`
+                ? `${sv.ready_replicas}/${sv.desired_replicas || sv.ready_replicas} pods · ${running ? Math.round(sv.tps) : 0}/s`
                 : n.id === 'redis-balance'
-                  ? 'Hit 88% · 4.2k ops/s'
+                  ? running ? 'Hit 88%' : 'Idle · 0/s'
                   : n.id === 'postgres-ro'
-                    ? 'Conns 42/100 · RO'
-                    : 'Outbox async/mock';
+                    ? running ? 'RO Replica' : 'Idle · 0/s'
+                    : 'Async';
             const line2 = n.id === 'perf-app'
-              ? 'Built-in Load Engine'
+              ? 'Load Engine'
               : sv
                 ? n.id === 'postgres-core'
-                  ? `Pool ${Math.round(sv.db_conns_pct)}/100 · Q ${sv.db_wait_queue}`
-                  : `CPU ${Math.round(sv.cpu_pct)}%${sv.cpu_throttle_pct > 5 ? ` · Throt ${Math.round(sv.cpu_throttle_pct)}%` : ` · Err ${sv.error_rate_pct.toFixed(1)}%`}`
+                  ? `Pool ${Math.round(sv.db_conns_pct)}% · Q ${sv.db_wait_queue}`
+                  : `CPU ${Math.round(sv.cpu_pct)}% · Err ${sv.error_rate_pct.toFixed(1)}%`
                 : '';
 
             return (
@@ -333,28 +399,30 @@ export const TopologyMap: React.FC<Props> = ({
                   setDragNode({ id: n.id, startX: ev.clientX, startY: ev.clientY, origX: pos.x, origY: pos.y });
                 }}
               >
-                <rect width={n.width} height={n.height} rx="11" fill={st.bg} stroke={st.stroke} strokeWidth={dragNode?.id === n.id ? 2.4 : 1.7} style={{ transition: 'fill 300ms ease, stroke 300ms ease, stroke-width 150ms ease' }} />
-                <text x="11" y="19" fill={st.text} fontSize="8.8" fontWeight="800">{n.role}</text>
-                {/* 6-dot drag grip handle */}
-                <g fill="var(--text-muted)">
-                  <circle cx={n.width - 17} cy="12" r="1.2" /><circle cx={n.width - 12} cy="12" r="1.2" />
-                  <circle cx={n.width - 17} cy="17" r="1.2" /><circle cx={n.width - 12} cy="17" r="1.2" />
-                  <circle cx={n.width - 17} cy="22" r="1.2" /><circle cx={n.width - 12} cy="22" r="1.2" />
+                <rect
+                  width={n.width}
+                  height={n.height}
+                  rx="12"
+                  fill={st.bg}
+                  stroke={st.stroke}
+                  strokeWidth={dragNode?.id === n.id ? 2.2 : 1.4}
+                  style={{ transition: 'fill 260ms ease, stroke 260ms ease' }}
+                />
+                <text x="13" y="21" fill={st.text} fontSize="10" fontWeight="800" letterSpacing="0.5">{n.badge}</text>
+                {/* Drag grip */}
+                <g fill="var(--text-muted)" opacity="0.75">
+                  <circle cx={n.width - 18} cy="13" r="1.25" /><circle cx={n.width - 13} cy="13" r="1.25" />
+                  <circle cx={n.width - 18} cy="18" r="1.25" /><circle cx={n.width - 13} cy="18" r="1.25" />
+                  <circle cx={n.width - 18} cy="23" r="1.25" /><circle cx={n.width - 13} cy="23" r="1.25" />
                 </g>
-                <text x="11" y="38" fill="var(--text-strong)" fontSize="12.5" fontWeight="800">{n.title}</text>
-                <text x="11" y="54" fill="var(--text-sub)" fontSize="9.3" className="mono">{line1}</text>
-                {line2 && <text x="11" y="69" fill={st.text} fontSize="9.1" fontWeight="700" className="mono">{line2}</text>}
+                <text x="13" y="43" fill="var(--text-strong)" fontSize="14.5" fontWeight="800">{n.title}</text>
+                <text x="13" y="61" fill="var(--text-sub)" fontSize="11.2" className="mono">{line1}</text>
+                {line2 && <text x="13" y="78" fill={st.text} fontSize="11" fontWeight="700" className="mono">{line2}</text>}
               </g>
             );
           })}
         </g>
       </svg>
-
-      <div style={{ position: 'absolute', bottom: 10, left: 12, right: 12, display: 'flex', justifyContent: 'space-between', pointerEvents: 'none' }}>
-        <span style={{ fontSize: 10, background: 'var(--card)', border: '1px solid var(--border)', borderRadius: 6, padding: '4px 9px', color: 'var(--text-sub)' }}>
-          ✥ Kéo thả từng component để sắp xếp · Scroll để Zoom · {savedToast ? 'Đã lưu tọa độ ✓' : 'Tự động lưu tọa độ vào TimescaleDB'}
-        </span>
-      </div>
     </div>
   );
 };

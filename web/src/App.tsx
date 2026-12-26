@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { fetchHealth, fetchState, runAIAnalysis, saveScenario, startRun, stopRun } from './api/client';
+import { clearRun, fetchHealth, fetchState, runAIAnalysis, saveScenario, startRun, stopRun } from './api/client';
 import { Sidebar } from './components/Sidebar';
 import type { AppState, HealthInfo, NavPage, ScenarioConfig, ThemeMode } from './types';
 import { AIReportView } from './views/AIReportView';
@@ -10,7 +10,7 @@ import { TopologyView } from './views/TopologyView';
 import { WarRoomView } from './views/WarRoomView';
 
 export const App: React.FC = () => {
-  const [page, setPage] = useState<NavPage>('warroom');
+  const [page, setPage] = useState<NavPage>('builder');
   const [theme, setTheme] = useState<ThemeMode>(() => (localStorage.getItem('kp_theme') as ThemeMode) || 'dark');
   const [health, setHealth] = useState<HealthInfo | null>(null);
   const [state, setState] = useState<AppState | null>(null);
@@ -22,7 +22,10 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     fetchHealth().then(setHealth).catch(() => {});
-    fetchState().then(setState).catch(() => {});
+    fetchState().then((st) => {
+      setState(st);
+      if (st.running) setPage('warroom');
+    }).catch(() => {});
 
     const es = new EventSource('/api/stream');
     es.onmessage = (msg) => {
@@ -59,6 +62,8 @@ export const App: React.FC = () => {
               status: ev.status || 'completed',
               stop_reason: ev.stop_reason || prev.stop_reason,
               errors: ev.errors ?? prev.errors,
+              edges: prev.edges.map((e) => ({ ...e, tps: 0, label: 'idle' })),
+              services: prev.services.map((s) => ({ ...s, tps: 0 })),
               healthy_max_tps: ev.healthy_max_tps ?? prev.healthy_max_tps,
               degraded_max_tps: ev.degraded_max_tps ?? prev.degraded_max_tps,
               breaking_point_tps: ev.breaking_point_tps ?? prev.breaking_point_tps,
@@ -80,12 +85,33 @@ export const App: React.FC = () => {
       alert(res.error);
       return;
     }
-    setState({ ...state, running: true, run_id: res.run_id ?? state.run_id, status: 'running', metrics: [], errors: [], anomalies: [], k8s_events: [], stop_reason: '' });
+    setState({
+      ...state,
+      running: true,
+      run_id: res.run_id ?? state.run_id,
+      status: 'running',
+      metrics: [],
+      errors: [],
+      anomalies: [],
+      k8s_events: [],
+      stop_reason: '',
+      healthy_max_tps: 0,
+      degraded_max_tps: 0,
+      breaking_point_tps: 0,
+      ai_report: undefined,
+      ai_markdown: '',
+    });
     setPage('warroom');
   };
 
   const handleStop = async () => {
     await stopRun();
+  };
+
+  const handleClear = async () => {
+    await clearRun();
+    const fresh = await fetchState();
+    setState(fresh);
   };
 
   const handleScenarioChange = (sc: ScenarioConfig) => {
@@ -95,6 +121,10 @@ export const App: React.FC = () => {
   const handleSaveScenario = async () => {
     if (!state) return;
     await saveScenario(state.scenario);
+    if (!state.running && state.run_id === 0) {
+      const fresh = await fetchState();
+      setState(fresh);
+    }
   };
 
   const handleAnalyze = async () => {
@@ -116,19 +146,32 @@ export const App: React.FC = () => {
       />
       <main className="main-col">
         {!state ? (
-          <div style={{ padding: 40, color: 'var(--text-sub)' }}>Đang kết nối KubePulse Perf backend...</div>
+          <div style={{ padding: 40, color: 'var(--text-sub)', fontSize: 14 }}>Connecting to KubePulse backend...</div>
         ) : (
           <div key={page} className="page-transition">
             {page === 'builder' ? (
               <TestBuilderView scenario={state.scenario} onChange={handleScenarioChange} onSave={handleSaveScenario} onStart={handleStart} running={state.running} />
             ) : page === 'warroom' ? (
-              <WarRoomView state={state} onStop={handleStop} onOpenTopology={() => setPage('topology')} onOpenSpikes={() => setPage('spikes')} />
+              <WarRoomView
+                state={state}
+                onStop={handleStop}
+                onClear={handleClear}
+                onOpenBuilder={() => setPage('builder')}
+                onOpenTopology={() => setPage('topology')}
+                onOpenSpikes={() => setPage('spikes')}
+              />
             ) : page === 'topology' ? (
-              <TopologyView state={state} onStop={handleStop} onOpenSpikes={() => setPage('spikes')} onOpenAI={() => setPage('ai')} />
+              <TopologyView
+                state={state}
+                onStop={handleStop}
+                onOpenBuilder={() => setPage('builder')}
+                onOpenSpikes={() => setPage('spikes')}
+                onOpenAI={() => setPage('ai')}
+              />
             ) : page === 'spikes' ? (
               <SpikesView state={state} onOpenAI={() => setPage('ai')} />
             ) : page === 'ai' ? (
-              <AIReportView state={state} onAnalyze={handleAnalyze} onReTest={handleStart} />
+              <AIReportView state={state} onAnalyze={handleAnalyze} onReTest={handleStart} onOpenBuilder={() => setPage('builder')} />
             ) : (
               <SettingsView namespace={state.scenario.namespace} />
             )}

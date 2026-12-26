@@ -12,78 +12,75 @@ export const SettingsView: React.FC<{ namespace: string }> = ({ namespace }) => 
   const [llmMsg, setLLMMsg] = useState('');
 
   const handleK8s = async (inCluster: boolean) => {
-    setK8sMsg('Đang kiểm tra kết nối...');
+    setK8sMsg('Connecting...');
     const res = await connectK8s(kubeconfig, inCluster);
-    setK8sMsg(res.connected ? `✓ Đã kết nối! Tìm thấy ${res.namespaces?.length ?? 0} namespaces.` : `Lỗi: ${res.error}`);
+    setK8sMsg(res.connected ? `Connected · ${res.namespaces?.length ?? 0} namespaces` : `Error: ${res.error}`);
   };
 
   const handleProm = async () => {
-    setPromMsg('Đang quét metrics namespace...');
+    setPromMsg('Discovering metrics...');
     try {
       const res = await discoverPrometheus(promURL, namespace, promToken);
-      await saveDatasource({ kind: 'prometheus', name: 'Primary Prometheus', url: promURL, token: promToken });
-      setPromMsg(res.discovery ? `✓ OK (${res.discovery.metric_count} metrics, panels: ${res.discovery.available_panels.join(', ')})` : `Lỗi: ${res.error}`);
+      await saveDatasource({ kind: 'prometheus', name: 'Prometheus', url: promURL, token: promToken });
+      setPromMsg(res.discovery ? `OK · ${res.discovery.metric_count} metrics` : `Error: ${res.error}`);
     } catch {
-      setPromMsg('Không kết nối được Prometheus URL này.');
+      setPromMsg('Failed to reach Prometheus URL');
     }
   };
 
   const handleLLM = async () => {
-    await saveDatasource({ kind: 'ollama', name: 'Local Ollama', url: ollamaURL, model: ollamaModel });
-    setLLMMsg(`✓ Đã lưu cấu hình ${ollamaURL} (${ollamaModel})`);
+    await saveDatasource({ kind: 'ollama', name: 'Local LLM', url: ollamaURL, model: ollamaModel });
+    setLLMMsg(`Saved · ${ollamaURL} (${ollamaModel})`);
   };
 
   return (
     <>
       <header className="topbar">
         <div>
-          <div className="tb-title">Kết nối Kubernetes, Datasource &amp; Local LLM</div>
-          <div className="tb-sub">Tất cả credential / kubeconfig được mã hóa AES-256-GCM trong TimescaleDB</div>
+          <div className="tb-title">Settings</div>
+          <div className="tb-sub">Credentials encrypted with AES-256-GCM</div>
         </div>
       </header>
       <div className="view-scroll">
         <div className="grid-2col-eq">
           <div className="card anim-card delay-1">
             <div className="card-head">
-              <div className="card-title">⬡ Kubernetes Cluster (Read-only RBAC)</div>
-              <span className="pill pill-blue">ServiceAccount / Kubeconfig</span>
+              <div className="card-title">Kubernetes Cluster</div>
+              <span className="pill pill-blue">Read-only</span>
             </div>
-            <div style={{ fontSize: 11.5, color: 'var(--text-sub)', marginBottom: 8 }}>
-              Nếu deploy trong cụm K8s, nhấn <strong>Dùng In-Cluster SA</strong>; nếu chạy ngoài bằng Docker Compose, dán nội dung kubeconfig read-only vào ô dưới:
+            <div className="field-label">Kubeconfig YAML</div>
+            <textarea className="textarea" style={{ flex: 1, minHeight: 220 }} placeholder="apiVersion: v1&#10;kind: Config&#10;clusters: ..." value={kubeconfig} onChange={(e) => setKubeconfig(e.target.value)} />
+            <div style={{ display: 'flex', gap: 9, marginTop: 12 }}>
+              <button className="btn btn-primary" onClick={() => handleK8s(false)}>Connect Kubeconfig</button>
+              <button className="btn" onClick={() => handleK8s(true)}>Use In-Cluster SA</button>
             </div>
-            <textarea className="textarea" rows={7} placeholder="apiVersion: v1&#10;kind: Config&#10;clusters: ..." value={kubeconfig} onChange={(e) => setKubeconfig(e.target.value)} />
-            <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
-              <button className="btn btn-primary" onClick={() => handleK8s(false)}>Kết nối Kubeconfig</button>
-              <button className="btn" onClick={() => handleK8s(true)}>Dùng In-Cluster SA</button>
-            </div>
-            {k8sMsg && <div className="mono" style={{ marginTop: 8, fontSize: 11, color: 'var(--cyan-text)' }}>{k8sMsg}</div>}
+            {k8sMsg && <div className="mono" style={{ marginTop: 9, fontSize: 12, color: 'var(--cyan-text)' }}>{k8sMsg}</div>}
           </div>
 
           <div className="stack-col">
             <div className="card anim-card delay-2" style={{ flex: 1 }}>
               <div className="card-head">
-                <div className="card-title">📊 Prometheus Datasource (Auto-build Panel)</div>
-                <span className="pill pill-green">Adapter Pattern</span>
+                <div className="card-title">Prometheus</div>
               </div>
-              <div style={{ fontSize: 10, color: 'var(--text-muted)', marginBottom: 4, fontWeight: 700 }}>PROMETHEUS URL</div>
-              <input className="input mono" value={promURL} onChange={(e) => setPromURL(e.target.value)} style={{ marginBottom: 8 }} />
-              <div style={{ fontSize: 10, color: 'var(--text-muted)', marginBottom: 4, fontWeight: 700 }}>BEARER TOKEN (TÙY CHỌN)</div>
-              <input className="input mono" type="password" value={promToken} onChange={(e) => setPromToken(e.target.value)} placeholder="optional" style={{ marginBottom: 10 }} />
-              <button className="btn btn-primary" onClick={handleProm}>Lưu &amp; Auto-discover `{namespace}`</button>
-              {promMsg && <div className="mono" style={{ marginTop: 8, fontSize: 11, color: 'var(--green-text)' }}>{promMsg}</div>}
+              <div className="field-label">URL</div>
+              <input className="input mono" value={promURL} onChange={(e) => setPromURL(e.target.value)} style={{ marginBottom: 10 }} />
+              <div className="field-label">Bearer Token</div>
+              <input className="input mono" type="password" value={promToken} onChange={(e) => setPromToken(e.target.value)} placeholder="Optional" style={{ marginBottom: 12 }} />
+              <div><button className="btn btn-primary" onClick={handleProm}>Save &amp; Discover ({namespace})</button></div>
+              {promMsg && <div className="mono" style={{ marginTop: 9, fontSize: 12, color: 'var(--green-text)' }}>{promMsg}</div>}
             </div>
 
             <div className="card anim-card delay-3" style={{ flex: 1 }}>
               <div className="card-head">
-                <div className="card-title">✦ Local LLM (Ollama / vLLM OpenAI-compatible)</div>
+                <div className="card-title">Local LLM (Ollama / vLLM)</div>
                 <span className="pill pill-violet">Air-gapped</span>
               </div>
-              <div style={{ fontSize: 10, color: 'var(--text-muted)', marginBottom: 4, fontWeight: 700 }}>ENDPOINT URL</div>
-              <input className="input mono" value={ollamaURL} onChange={(e) => setOllamaURL(e.target.value)} style={{ marginBottom: 8 }} />
-              <div style={{ fontSize: 10, color: 'var(--text-muted)', marginBottom: 4, fontWeight: 700 }}>MODEL</div>
-              <input className="input mono" value={ollamaModel} onChange={(e) => setOllamaModel(e.target.value)} style={{ marginBottom: 10 }} />
-              <button className="btn btn-ai" onClick={handleLLM}>Lưu cấu hình LLM</button>
-              {llmMsg && <div className="mono" style={{ marginTop: 8, fontSize: 11, color: 'var(--violet-text)' }}>{llmMsg}</div>}
+              <div className="field-label">Endpoint</div>
+              <input className="input mono" value={ollamaURL} onChange={(e) => setOllamaURL(e.target.value)} style={{ marginBottom: 10 }} />
+              <div className="field-label">Model</div>
+              <input className="input mono" value={ollamaModel} onChange={(e) => setOllamaModel(e.target.value)} style={{ marginBottom: 12 }} />
+              <div><button className="btn btn-ai" onClick={handleLLM}>Save LLM</button></div>
+              {llmMsg && <div className="mono" style={{ marginTop: 9, fontSize: 12, color: 'var(--violet-text)' }}>{llmMsg}</div>}
             </div>
           </div>
         </div>

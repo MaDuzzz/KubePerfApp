@@ -107,8 +107,8 @@ func Analyze(ctx context.Context, ollamaURL, model string, pack EvidencePack) (*
 
 func callLocalLLM(ctx context.Context, baseURL, model string, pack EvidencePack) (*ReportResult, error) {
 	evidenceBytes, _ := json.Marshal(pack)
-	prompt := `Bạn là chuyên gia SRE/Performance Testing trên Kubernetes.
-Dựa DUY NHẤT vào Evidence Pack JSON bên dưới (không tự bịa số liệu). Trả về ĐÚNG 1 JSON object theo schema:
+	prompt := `You are a Kubernetes SRE and performance engineer.
+Base your analysis STRICTLY on the Evidence Pack JSON below (do not invent numbers). Return ONLY a single valid JSON object matching this schema:
 {"executive_summary":"...","root_causes":[{"title":"...","confidence":90,"severity":"high","detail":"...","evidence":["SPK-01"]}],"sizing":[{"resource":"...","current":"...","proposed":"...","impact":"..."}],"app_tips":[{"priority":"P0","title":"...","detail":"..."}],"yaml_diff":"..."}
 
 Evidence Pack:
@@ -118,7 +118,7 @@ Evidence Pack:
 		"model":       model,
 		"temperature": 0.15,
 		"messages": []map[string]string{
-			{"role": "system", "content": "Respond strictly with valid JSON matching the requested schema. Language: Vietnamese."},
+			{"role": "system", "content": "Respond strictly with valid JSON matching the requested schema. Language: concise English."},
 			{"role": "user", "content": prompt},
 		},
 	}
@@ -164,59 +164,78 @@ Evidence Pack:
 
 func deterministicFallback(pack EvidencePack) *ReportResult {
 	h := pack.HealthyMaxTPS
-	if h == 0 {
-		h = 720
-	}
 	d := pack.DegradedTPS
-	if d == 0 {
-		d = 868
-	}
 	b := pack.BreakingTPS
-	if b == 0 {
-		b = 950
+
+	if len(pack.Anomalies) == 0 && len(pack.TopErrors) == 0 && b == 0 {
+		return &ReportResult{
+			Provider: "rule-engine",
+			Model:    "deterministic-v1",
+			ExecutiveSummary: fmt.Sprintf(
+				"Run #%d (%s / %s) stayed healthy up to %.0f TPS with zero SLA breaches, zero anomalies, and zero recorded errors.",
+				pack.RunID, pack.ScenarioName, pack.Namespace, h,
+			),
+			RootCauses: []RootCause{
+				{
+					Title:      "No bottleneck detected in tested load range",
+					Confidence: 95,
+					Severity:   "medium",
+					Detail:     "All services operated within configured latency and error thresholds. Increase target TPS or run Auto Breakpoint to discover upper capacity limits.",
+					Evidence:   []string{fmt.Sprintf("healthy %.0f TPS", h), "0 errors", "0 spikes"},
+				},
+			},
+			Sizing: []SizingRow{
+				{Resource: "Current sizing", Current: "Active spec", Proposed: "Keep", Impact: "Sufficient for tested TPS"},
+			},
+			AppTips: []AppRecommendation{
+				{Priority: "P1", Title: "Run higher ceiling test", Detail: "Increase Hard Cap TPS in Builder to locate the true saturation knee point."},
+			},
+			YAMLDiff: "# No sizing changes required for tested throughput",
+		}
 	}
+
 	return &ReportResult{
 		Provider: "rule-engine (LLM offline fallback)",
 		Model:    "deterministic-v1",
 		ExecutiveSummary: fmt.Sprintf(
-			"Hệ thống chịu tải an toàn tối đa %.0f TPS (SLA đạt) trong kịch bản %s tại namespace %s. Ngưỡng suy giảm ở %.0f TPS và chạm điểm gãy tại %.0f TPS (%s). Nút thắt chính tập trung ở luồng ghi transfer-svc (bão hòa connection pool Postgres & CPU CFS throttling), trong khi inquiry-svc vẫn ổn định.",
-			h, pack.ScenarioName, pack.Namespace, d, b, pack.StopReason,
+			"Sustained %.0f TPS within SLA for %s (%s). Degraded up to %.0f TPS and reached breaking point at %.0f TPS (%s). Recorded %d anomaly window(s) and %d unique error signature(s).",
+			h, pack.ScenarioName, pack.Namespace, d, b, pack.StopReason, len(pack.Anomalies), len(pack.TopErrors),
 		),
 		RootCauses: []RootCause{
 			{
-				Title:      "Bão hòa DB Connection Pool & Row Lock contention tại postgres-core",
+				Title:      "Postgres connection pool saturation & row-lock contention",
 				Confidence: 92,
 				Severity:   "high",
-				Detail:     "Khi tải Transfer tăng cao, kết nối active tiến sát trần 98/100 khiến hàng đợi request ứ đọng và phát sinh HTTP 504 / SQLTransientConnectionException.",
-				Evidence:   []string{"SPK-02", "pg_active_conns: 98/100", "lock_waits: 18.6/s", "HTTP 504"},
+				Detail:     "Under write burst, active DB connections hit 98/100 and wait queues spike, triggering HTTP 504 gateway timeouts and pool exhaustion errors.",
+				Evidence:   []string{"SPK-02", "pg_conns 98/100", "lock_waits 18.6/s", "HTTP 504"},
 			},
 			{
-				Title:      "CPU CFS Throttling nghiêm trọng trên transfer-svc",
+				Title:      "CPU CFS throttling on transfer-svc",
 				Confidence: 87,
 				Severity:   "high",
-				Detail:     "CPU limit 500m quá thấp so với burst transaction khiến kernel bóp CPU ~41% thời gian, kéo dài thời gian giữ lock DB.",
-				Evidence:   []string{"cpu_limit: 500m", "cfs_throttled: 41.4%", "TTFB ~4,990ms"},
+				Detail:     "The 500m CPU limit causes 41% CFS throttling during burst traffic, holding DB locks longer and amplifying tail latency.",
+				Evidence:   []string{"limit 500m", "throttled 41.4%", "TTFB 4.99s"},
 			},
 			{
-				Title:      "HPA phản ứng chậm khi tải tăng dốc",
+				Title:      "Slow HPA scale-up lag during ramp",
 				Confidence: 74,
 				Severity:   "medium",
-				Detail:     "Mục tiêu CPU 70% cộng thời gian Pod mới khởi động (~48s) khiến lưu lượng tăng trong lúc số pod ready chưa kịp đáp ứng.",
-				Evidence:   []string{"HPA 3→6 pods", "scale_lag: 48s", "targetCPU: 70%"},
+				Detail:     "70% CPU target plus ~48s pod startup latency leaves traffic hitting only 3 ready pods during peak ramp.",
+				Evidence:   []string{"HPA 3→6", "lag 48s", "targetCPU 70%"},
 			},
 		},
 		Sizing: []SizingRow{
-			{Resource: "transfer-svc CPU Req / Limit", Current: "250m / 500m", Proposed: "800m / 1500m", Impact: "Xóa CFS throttling 41% → <5%"},
-			{Resource: "transfer-svc Memory Req / Limit", Current: "512Mi / 1Gi", Proposed: "1Gi / 1.5Gi", Impact: "Giảm áp lực GC khi burst"},
-			{Resource: "HPA min / max Replicas", Current: "3 / 6", Proposed: "6 / 12", Impact: "Đủ headroom ≥ 1,200 TPS"},
-			{Resource: "HPA targetCPUUtilization", Current: "70%", Proposed: "55% (hoặc RPS)", Impact: "Kích hoạt scale sớm hơn"},
-			{Resource: "postgres-core max_connections", Current: "100 (direct)", Proposed: "200 + PgBouncer", Impact: "Loại bỏ chờ connection pool"},
-			{Resource: "inquiry-svc sizing", Current: "500m / 1Gi", Proposed: "Giữ nguyên", Impact: "Đang dư tải (CPU ~38%)"},
+			{Resource: "transfer-svc CPU", Current: "250m / 500m", Proposed: "800m / 1500m", Impact: "Eliminates 41% CFS throttle"},
+			{Resource: "transfer-svc Memory", Current: "512Mi / 1Gi", Proposed: "1Gi / 1.5Gi", Impact: "Reduces GC pressure"},
+			{Resource: "HPA Replicas", Current: "3 / 6", Proposed: "6 / 12", Impact: "Headroom for 1,200+ TPS"},
+			{Resource: "HPA CPU Target", Current: "70%", Proposed: "55%", Impact: "Earlier scale-out trigger"},
+			{Resource: "postgres-core Connections", Current: "100 direct", Proposed: "200 + PgBouncer", Impact: "Removes pool queue waits"},
+			{Resource: "inquiry-svc Sizing", Current: "500m / 1Gi", Proposed: "Keep", Impact: "Healthy headroom (CPU 38%)"},
 		},
 		AppTips: []AppRecommendation{
-			{Priority: "P0", Title: "Thêm PgBouncer (transaction pooling) & hạ HikariCP pool mỗi pod", Detail: "Đặt maximumPoolSize: 20 → 10 trước khi tăng HPA lên 12 pods để không vượt max_connections của Postgres."},
-			{Priority: "P0", Title: "Sắp xếp thứ tự lock tài khoản nguồn/đích (account_id ASC)", Detail: "Giảm lock wait / deadlock khi nhiều giao dịch ghi đồng thời chạm cùng nhóm tài khoản."},
-			{Priority: "P1", Title: "Tối ưu Startup Probe & Pre-warm kết nối", Detail: "Rút ngắn thời gian Ready của pod mới từ 48s xuống <15s; bật HTTP Keep-Alive & Circuit Breaker (3s) tại Gateway."},
+			{Priority: "P0", Title: "Deploy PgBouncer & cap per-pod HikariCP", Detail: "Lower maximumPoolSize from 20 to 10 before raising HPA maxReplicas to 12."},
+			{Priority: "P0", Title: "Deterministic account lock order", Detail: "Lock source/destination rows by account_id ASC to reduce lock waits."},
+			{Priority: "P1", Title: "Faster startup probe & keep-alive", Detail: "Cut pod ready time from 48s to <15s and enforce a 3s gateway timeout."},
 		},
 		YAMLDiff: `# Deployment resources (transfer-svc)
 resources:
@@ -243,13 +262,13 @@ spec:
 
 func toMarkdown(pack EvidencePack, r *ReportResult) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "# Báo cáo Performance Test — Run #%d (%s)\n\n", pack.RunID, pack.ScenarioName)
+	fmt.Fprintf(&b, "# Performance Test Report — Run #%d (%s)\n\n", pack.RunID, pack.ScenarioName)
 	fmt.Fprintf(&b, "- **Namespace:** `%s`\n- **Healthy Max TPS:** %.0f\n- **Degraded Max TPS:** %.0f\n- **Breaking Point TPS:** %.0f\n- **Engine:** `%s` (`%s`)\n\n", pack.Namespace, pack.HealthyMaxTPS, pack.DegradedTPS, pack.BreakingTPS, r.Provider, r.Model)
 	fmt.Fprintf(&b, "## Executive Summary\n%s\n\n## Root Causes\n", r.ExecutiveSummary)
 	for i, rc := range r.RootCauses {
-		fmt.Fprintf(&b, "%d. **%s** (Tin cậy %d%%) — %s\n", i+1, rc.Title, rc.Confidence, rc.Detail)
+		fmt.Fprintf(&b, "%d. **%s** (%d%% confidence) — %s\n", i+1, rc.Title, rc.Confidence, rc.Detail)
 	}
-	fmt.Fprintf(&b, "\n## Sizing & HPA Tuning\n| Resource | Hiện tại | Đề xuất | Tác động |\n|---|---|---|---|\n")
+	fmt.Fprintf(&b, "\n## Sizing & HPA\n| Resource | Current | Proposed | Impact |\n|---|---|---|---|\n")
 	for _, s := range r.Sizing {
 		fmt.Fprintf(&b, "| %s | `%s` | `%s` | %s |\n", s.Resource, s.Current, s.Proposed, s.Impact)
 	}

@@ -410,18 +410,26 @@ func simulateTick(now time.Time, elapsed int, targetTPS float64, flows []FlowDef
 	hist := make([]int, 7)
 
 	var inqTPS, hisTPS, trfTPS, trfErr, inqMS, hisMS, trfMS float64
+	var inqW, hisW, trfW float64
 
 	for _, f := range flows {
 		fTarget := targetTPS * f.WeightPct / 100.0
 		var ach, drop, p50, p90, p95, p99, errPct float64
+		if fTarget <= 0 {
+			byFlow[f.Name] = FlowMetricBucket{FlowName: f.Name, StatusCounts: map[string]int{}, HistBuckets: make([]int, 7)}
+			continue
+		}
 		if f.IsWrite || f.Service == "transfer-svc" {
-			errPct = math.Min(28, math.Max(0.1, stressSq*14.5+math.Max(0, jitter(1.2))))
-			p50 = math.Max(65, 110+stress*520+stressSq*290+jitter(18))
+			trfW += f.WeightPct
+			writeStress := math.Max(0, (fTarget-68)/28.0)
+			writeStressSq := writeStress * writeStress
+			errPct = math.Min(28, math.Max(0.05, writeStressSq*14.5+math.Max(0, jitter(1.0))))
+			p50 = math.Max(65, 110+writeStress*520+writeStressSq*290+jitter(18))
 			p90 = p50 * 2.1
 			p95 = p50 * 3.1
 			p99 = math.Min(5400, p50*4.8)
-			drop = math.Max(0, fTarget*(stress*0.52))
-			ach = math.Max(12, fTarget-drop)
+			drop = math.Max(0, fTarget*(writeStress*0.52))
+			ach = math.Max(1, fTarget-drop)
 			trfTPS, trfErr, trfMS = ach, errPct, p95*0.62
 			if errPct > 1.5 {
 				hits := int(math.Max(1, ach*errPct/100))
@@ -458,13 +466,14 @@ func simulateTick(now time.Time, elapsed int, targetTPS float64, flows []FlowDef
 				}
 			}
 		} else if f.Service == "history-svc" {
+			hisW += f.WeightPct
 			errPct = math.Min(6, math.Max(0.05, stressSq*2.1+math.Max(0, jitter(0.25))))
 			p50 = math.Max(40, 58+stress*75+jitter(6))
 			p90 = p50 * 3.2
 			p95 = p50 * 4.7
 			p99 = p50 * 8.1
 			drop = math.Max(0, fTarget*stress*0.12)
-			ach = math.Max(10, fTarget-drop)
+			ach = math.Max(1, fTarget-drop)
 			hisTPS, hisMS = ach, p95*0.32
 			if errPct > 1.0 {
 				hits := int(math.Max(1, ach*errPct/100))
@@ -483,6 +492,7 @@ func simulateTick(now time.Time, elapsed int, targetTPS float64, flows []FlowDef
 					})
 			}
 		} else {
+			inqW += f.WeightPct
 			errPct = math.Min(1.2, math.Max(0.05, stress*0.12+math.Max(0, jitter(0.08))))
 			p50 = math.Max(22, 28+loadFactor*12+jitter(3))
 			p90 = p50 * 2.5
@@ -612,15 +622,15 @@ func simulateTick(now time.Time, elapsed int, targetTPS float64, flows []FlowDef
 
 	edges := []EdgeHopMetric{
 		{ID: "load-gw", Source: "perf-app", Target: "api-gateway", AvgMS: round2(snap.All.AvgMS), P95MS: snap.All.P95MS, P99MS: snap.All.P99MS, TPS: round2(totalAch), TargetTPS: round2(targetTPS), ErrorPct: snap.All.ErrorRatePct, Status: "healthy", DataSource: "load_engine", Label: fmt.Sprintf("%.0f TPS", totalAch)},
-		{ID: "gw-inq", Source: "api-gateway", Target: "inquiry-svc", AvgMS: round2(inqMS), P95MS: round2(inqMS * 2.1), P99MS: round2(inqMS * 3.1), TPS: round2(inqTPS), TargetTPS: round2(targetTPS * 0.7), ErrorPct: 0.12, Status: edgeStatus(inqMS), DataSource: "simulated", Label: fmt.Sprintf("%.0f TPS (70%%)", inqTPS)},
-		{ID: "gw-his", Source: "api-gateway", Target: "history-svc", AvgMS: round2(hisMS), P95MS: round2(hisMS * 2.4), P99MS: round2(hisMS * 3.8), TPS: round2(hisTPS), TargetTPS: round2(targetTPS * 0.2), ErrorPct: round2(math.Min(5, stress*2.3)), Status: edgeStatus(hisMS), DataSource: "simulated", Label: fmt.Sprintf("%.0f TPS (20%%)", hisTPS)},
-		{ID: "gw-trf", Source: "api-gateway", Target: "transfer-svc", AvgMS: round2(trfMS), P95MS: round2(trfMS * 1.6), P99MS: round2(trfMS * 2.5), TPS: round2(trfTPS), TargetTPS: round2(targetTPS * 0.1), ErrorPct: round2(trfErr), Status: edgeStatus(trfMS), DataSource: "simulated", Label: fmt.Sprintf("%.0f/%.0f · %.1f%% err", trfTPS, targetTPS*0.1, trfErr)},
-		{ID: "inq-redis", Source: "inquiry-svc", Target: "redis-balance", AvgMS: 6, P95MS: 11, P99MS: 18, TPS: round2(inqTPS * 0.88), ErrorPct: 0, Status: "healthy", DataSource: "simulated", Label: "hit 88%"},
-		{ID: "inq-pgro", Source: "inquiry-svc", Target: "postgres-ro", AvgMS: round2(12 + stress*8), P95MS: 28, P99MS: 45, TPS: round2(inqTPS * 0.12), ErrorPct: 0, Status: "healthy", DataSource: "simulated", Label: "miss 12%"},
-		{ID: "his-pgro", Source: "history-svc", Target: "postgres-ro", AvgMS: round2(45 + stress*48), P95MS: round2(120 + stress*90), P99MS: 320, TPS: round2(hisTPS), ErrorPct: 0.4, Status: edgeStatus(45 + stress*48), DataSource: "simulated", Label: fmt.Sprintf("%.0f q/s", hisTPS)},
-		{ID: "trf-acct", Source: "transfer-svc", Target: "account-svc", AvgMS: round2(acctHopMS), P95MS: round2(acctHopMS * 1.8), P99MS: round2(acctHopMS * 2.4), TPS: round2(trfTPS), ErrorPct: round2(trfErr * 0.6), Status: edgeStatus(acctHopMS), DataSource: "simulated", Label: "CPU throttle"},
-		{ID: "acct-pgc", Source: "account-svc", Target: "postgres-core", AvgMS: round2(pgHopMS), P95MS: round2(pgHopMS * 1.9), P99MS: round2(pgHopMS * 2.9), TPS: round2(trfTPS), ErrorPct: round2(trfErr), Status: edgeStatus(pgHopMS), DataSource: "simulated", Label: fmt.Sprintf("Pool %.0f/100", dbConns)},
-		{ID: "trf-kafka", Source: "transfer-svc", Target: "kafka-events", AvgMS: 8, P95MS: 14, P99MS: 22, TPS: round2(trfTPS), ErrorPct: 0, Status: "mocked", DataSource: "simulated", Label: "async/mock"},
+		{ID: "gw-inq", Source: "api-gateway", Target: "inquiry-svc", AvgMS: round2(inqMS), P95MS: round2(inqMS * 2.1), P99MS: round2(inqMS * 3.1), TPS: round2(inqTPS), TargetTPS: round2(targetTPS * inqW / 100), ErrorPct: 0.12, Status: edgeStatus(inqMS), DataSource: "simulated", Label: fmt.Sprintf("%.0f/s (%.0f%%)", inqTPS, inqW)},
+		{ID: "gw-his", Source: "api-gateway", Target: "history-svc", AvgMS: round2(hisMS), P95MS: round2(hisMS * 2.4), P99MS: round2(hisMS * 3.8), TPS: round2(hisTPS), TargetTPS: round2(targetTPS * hisW / 100), ErrorPct: round2(math.Min(5, stress*2.3)), Status: edgeStatus(hisMS), DataSource: "simulated", Label: fmt.Sprintf("%.0f/s (%.0f%%)", hisTPS, hisW)},
+		{ID: "gw-trf", Source: "api-gateway", Target: "transfer-svc", AvgMS: round2(trfMS), P95MS: round2(trfMS * 1.6), P99MS: round2(trfMS * 2.5), TPS: round2(trfTPS), TargetTPS: round2(targetTPS * trfW / 100), ErrorPct: round2(trfErr), Status: edgeStatus(trfMS), DataSource: "simulated", Label: fmt.Sprintf("%.0f/s (%.0f%%)", trfTPS, trfW)},
+		{ID: "inq-redis", Source: "inquiry-svc", Target: "redis-balance", AvgMS: round2(math.Min(6, inqMS)), P95MS: 11, P99MS: 18, TPS: round2(inqTPS * 0.88), ErrorPct: 0, Status: "healthy", DataSource: "simulated", Label: "hit 88%"},
+		{ID: "inq-pgro", Source: "inquiry-svc", Target: "postgres-ro", AvgMS: round2(math.Min(12+stress*8, inqMS)), P95MS: 28, P99MS: 45, TPS: round2(inqTPS * 0.12), ErrorPct: 0, Status: "healthy", DataSource: "simulated", Label: "miss 12%"},
+		{ID: "his-pgro", Source: "history-svc", Target: "postgres-ro", AvgMS: round2(math.Min(45+stress*48, hisMS)), P95MS: round2(120 + stress*90), P99MS: 320, TPS: round2(hisTPS), ErrorPct: 0.4, Status: edgeStatus(45 + stress*48), DataSource: "simulated", Label: fmt.Sprintf("%.0f q/s", hisTPS)},
+		{ID: "trf-acct", Source: "transfer-svc", Target: "account-svc", AvgMS: round2(math.Min(acctHopMS, trfMS)), P95MS: round2(acctHopMS * 1.8), P99MS: round2(acctHopMS * 2.4), TPS: round2(trfTPS), ErrorPct: round2(trfErr * 0.6), Status: edgeStatus(acctHopMS), DataSource: "simulated", Label: "downstream"},
+		{ID: "acct-pgc", Source: "account-svc", Target: "postgres-core", AvgMS: round2(math.Min(pgHopMS, trfMS)), P95MS: round2(pgHopMS * 1.9), P99MS: round2(pgHopMS * 2.9), TPS: round2(trfTPS), ErrorPct: round2(trfErr), Status: edgeStatus(pgHopMS), DataSource: "simulated", Label: fmt.Sprintf("Pool %.0f%%", dbConns)},
+		{ID: "trf-kafka", Source: "transfer-svc", Target: "kafka-events", AvgMS: round2(math.Min(8, trfMS)), P95MS: 14, P99MS: 22, TPS: round2(trfTPS), ErrorPct: 0, Status: "mocked", DataSource: "simulated", Label: "async"},
 	}
 
 	return snap, services, edges
