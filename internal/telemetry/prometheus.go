@@ -154,3 +154,55 @@ func (p *PrometheusProvider) QueryRange(ctx context.Context, query string, start
 	}
 	return out, nil
 }
+
+// QueryInstant executes a Prometheus /api/v1/query instant lookup and returns label->value map.
+func (p *PrometheusProvider) QueryInstant(ctx context.Context, query, groupLabel string) map[string]float64 {
+	res := make(map[string]float64)
+	if p.baseURL == "" {
+		return res
+	}
+	u := p.baseURL + "/api/v1/query?query=" + url.QueryEscape(query)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	if err != nil {
+		return res
+	}
+	if p.bearer != "" {
+		req.Header.Set("Authorization", "Bearer "+p.bearer)
+	}
+	resp, err := p.httpClient.Do(req)
+	if err != nil {
+		return res
+	}
+	defer resp.Body.Close()
+	var payload struct {
+		Status string `json:"status"`
+		Data   struct {
+			Result []struct {
+				Metric map[string]string `json:"metric"`
+				Value  []any             `json:"value"`
+			} `json:"result"`
+		} `json:"data"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
+		return res
+	}
+	for _, r := range payload.Data.Result {
+		if len(r.Value) != 2 {
+			continue
+		}
+		key := r.Metric[groupLabel]
+		if key == "" {
+			key = r.Metric["pod"]
+		}
+		if key == "" {
+			continue
+		}
+		if valStr, ok := r.Value[1].(string); ok {
+			if val, err := strconv.ParseFloat(valStr, 64); err == nil {
+				res[key] = val
+			}
+		}
+	}
+	return res
+}
+

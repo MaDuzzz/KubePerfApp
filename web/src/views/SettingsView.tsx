@@ -46,7 +46,10 @@ export const SettingsView: React.FC<{ namespace: string }> = ({ namespace }) => 
           <div className="card anim-card delay-1">
             <div className="card-head">
               <div className="card-title">Kubernetes Cluster</div>
-              <span className="pill pill-blue">Read-only</span>
+              <span className="pill pill-blue">Optional · Read-only</span>
+            </div>
+            <div style={{ fontSize: 12.5, color: 'var(--text-sub)', marginBottom: 10 }}>
+              Not required for HTTP load testing. Connect only if you want K8s Events and Deployment/HPA specs for AI sizing diffs.
             </div>
             <div className="field-label">Kubeconfig YAML</div>
             <textarea className="textarea" style={{ flex: 1, minHeight: 220 }} placeholder="apiVersion: v1&#10;kind: Config&#10;clusters: ..." value={kubeconfig} onChange={(e) => setKubeconfig(e.target.value)} />
@@ -61,6 +64,7 @@ export const SettingsView: React.FC<{ namespace: string }> = ({ namespace }) => 
             <div className="card anim-card delay-2" style={{ flex: 1 }}>
               <div className="card-head">
                 <div className="card-title">Prometheus</div>
+                <span className="pill pill-green">Optional</span>
               </div>
               <div className="field-label">URL</div>
               <input className="input mono" value={promURL} onChange={(e) => setPromURL(e.target.value)} style={{ marginBottom: 10 }} />
@@ -73,7 +77,7 @@ export const SettingsView: React.FC<{ namespace: string }> = ({ namespace }) => 
             <div className="card anim-card delay-3" style={{ flex: 1 }}>
               <div className="card-head">
                 <div className="card-title">Local LLM (Ollama / vLLM)</div>
-                <span className="pill pill-violet">Air-gapped</span>
+                <span className="pill pill-violet">Optional · Air-gapped</span>
               </div>
               <div className="field-label">Endpoint</div>
               <input className="input mono" value={ollamaURL} onChange={(e) => setOllamaURL(e.target.value)} style={{ marginBottom: 10 }} />

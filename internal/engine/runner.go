@@ -83,8 +83,10 @@ type LiveEvent struct {
 }
 
 type RunnerCallbacks struct {
-	OnEvent  func(LiveEvent)
-	OnFinish func(status, stopReason string, healthy, degraded, breaking, peakP95, peakP99, peakErr float64, errors []ErrorSignature, anomalies []AnomalySnapshot)
+	Datasets    *DatasetRegistry
+	SampleInfra func(ctx context.Context, namespace string) []ServiceHopMetric
+	OnEvent     func(LiveEvent)
+	OnFinish    func(status, stopReason string, healthy, degraded, breaking, peakP95, peakP99, peakErr float64, errors []ErrorSignature, anomalies []AnomalySnapshot)
 }
 
 type Runner struct {
@@ -183,7 +185,7 @@ func (r *Runner) runLoop(ctx context.Context, runID int, cfg ScenarioConfig, cb 
 
 	// Real HTTP open-model arrival rate generator (only when SimulateMode == false)
 	if !cfg.SimulateMode {
-		go r.spawnRealPacer(ctx, cfg, agg, errCol, inFlight)
+		go r.spawnRealPacer(ctx, cfg, cb.Datasets, agg, errCol, inFlight)
 	}
 
 	ticker := time.NewTicker(1 * time.Second)
@@ -231,6 +233,11 @@ func (r *Runner) runLoop(ctx context.Context, runID int, cfg ScenarioConfig, cb 
 				snap.SelfCPUPct = round2(math.Min(95, 6+targetTPS/150))
 				snap.OpenFDs = runtime.NumGoroutine() + 24
 				services, edges = inferLiveTopology(snap, cfg.Flows)
+				if cb.SampleInfra != nil && (elapsed == 1 || elapsed%3 == 0) {
+					if promSvcs := cb.SampleInfra(ctx, cfg.Namespace); len(promSvcs) > 0 {
+						services = mergeInfraMetrics(services, promSvcs)
+					}
+				}
 			}
 
 			if snap.All.P95MS > peakP95 {
@@ -332,7 +339,7 @@ finish:
 	}
 }
 
-func (r *Runner) spawnRealPacer(ctx context.Context, cfg ScenarioConfig, agg *BucketAggregator, errCol *ErrorCollector, inFlight chan struct{}) {
+func (r *Runner) spawnRealPacer(ctx context.Context, cfg ScenarioConfig, datasets *DatasetRegistry, agg *BucketAggregator, errCol *ErrorCollector, inFlight chan struct{}) {
 	if len(cfg.Flows) == 0 {
 		return
 	}
@@ -369,19 +376,40 @@ func (r *Runner) spawnRealPacer(ctx context.Context, cfg ScenarioConfig, agg *Bu
 			debt -= float64(n)
 			for i := 0; i < n; i++ {
 				flow := pickFlow()
+				row := datasets.NextRow(flow.Dataset)
 				select {
 				case inFlight <- struct{}{}:
-					go func(fl FlowDefinition) {
+					go func(fl FlowDefinition, dataRow DataRow) {
 						defer func() { <-inFlight }()
-						sample := r.exec.ExecuteFlow(ctx, cfg.BaseURL, fl, nil, errCol)
+						sample := r.exec.ExecuteFlow(ctx, cfg.BaseURL, fl, dataRow, errCol)
 						agg.Record(sample)
-					}(flow)
+					}(flow, row)
 				default:
 					agg.RecordDropped(flow.Name)
 				}
 			}
 		}
 	}
+}
+
+func mergeInfraMetrics(inferred, prom []ServiceHopMetric) []ServiceHopMetric {
+	byName := make(map[string]ServiceHopMetric, len(inferred)+len(prom))
+	for _, s := range inferred {
+		byName[s.Service] = s
+	}
+	for _, p := range prom {
+		if cur, ok := byName[p.Service]; ok {
+			p.AvgHopMS = cur.AvgHopMS
+			p.ErrorRatePct = cur.ErrorRatePct
+			p.TPS = cur.TPS
+		}
+		byName[p.Service] = p
+	}
+	out := make([]ServiceHopMetric, 0, len(byName))
+	for _, v := range byName {
+		out = append(out, v)
+	}
+	return out
 }
 
 // simulateTick models realistic Core Banking microservice degradation:

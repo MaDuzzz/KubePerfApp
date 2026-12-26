@@ -25,10 +25,11 @@ import (
 var embeddedWeb embed.FS
 
 type Server struct {
-	cfg    config.Config
-	store  *db.Store
-	box    *crypto.Box
-	runner *engine.Runner
+	cfg      config.Config
+	store    *db.Store
+	box      *crypto.Box
+	runner   *engine.Runner
+	datasets *engine.DatasetRegistry
 
 	mu          sync.RWMutex
 	subs        map[chan engine.LiveEvent]struct{}
@@ -50,6 +51,7 @@ type Server struct {
 	layouts     map[string]db.TopologyLayout
 	k8sClient   *k8s.Client
 	promURL     string
+	promToken   string
 	ollamaURL   string
 	ollamaModel string
 }
@@ -120,6 +122,7 @@ func NewServer(cfg config.Config, store *db.Store) *Server {
 		store:       store,
 		box:         crypto.NewBox(cfg.AppSecret),
 		runner:      engine.NewRunner(),
+		datasets:    engine.NewDatasetRegistry(),
 		subs:        make(map[chan engine.LiveEvent]struct{}),
 		scenario:    sc,
 		layouts:     make(map[string]db.TopologyLayout),
@@ -187,6 +190,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/topology/layout", s.handleGetLayout)
 	mux.HandleFunc("PUT /api/topology/layout", s.handlePutLayout)
 	mux.HandleFunc("POST /api/ai/analyze", s.handleAIAnalyze)
+	mux.HandleFunc("GET /api/datasets", s.handleListDatasets)
+	mux.HandleFunc("POST /api/datasets", s.handleUploadDataset)
+	mux.HandleFunc("DELETE /api/datasets/{name}", s.handleDeleteDataset)
 	mux.HandleFunc("GET /api/datasources", s.handleListDatasources)
 	mux.HandleFunc("POST /api/datasources", s.handleSaveDatasource)
 	mux.HandleFunc("POST /api/k8s/connect", s.handleConnectK8s)
@@ -340,6 +346,7 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 		"k8s_events":         s.k8sEvents,
 		"ai_report":          s.lastReport,
 		"ai_markdown":        s.lastMD,
+		"datasets":           s.datasets.List(),
 		"allowed_namespaces": s.cfg.AllowedNamespaces,
 	})
 }
@@ -415,6 +422,32 @@ func (s *Server) handleStartRun(w http.ResponseWriter, r *http.Request) {
 	s.mu.Unlock()
 
 	err = s.runner.Start(runID, sc, engine.RunnerCallbacks{
+		Datasets: s.datasets,
+		SampleInfra: func(ctx context.Context, ns string) []engine.ServiceHopMetric {
+			s.mu.RLock()
+			pURL, pTok := s.promURL, s.promToken
+			s.mu.RUnlock()
+			if pURL == "" {
+				return nil
+			}
+			prov := telemetry.NewPrometheusProvider(pURL, pTok)
+			qCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+			defer cancel()
+			tpl := telemetry.DefaultPromQLTemplates(ns)
+			cpuMap := prov.QueryInstant(qCtx, tpl["cpu_usage_pct"], "pod")
+			throtMap := prov.QueryInstant(qCtx, tpl["cpu_throttled_pct"], "pod")
+			out := make([]engine.ServiceHopMetric, 0, len(cpuMap))
+			for pod, cpu := range cpuMap {
+				out = append(out, engine.ServiceHopMetric{
+					Service:        pod,
+					CPUPct:         cpu,
+					CPUThrottlePct: throtMap[pod],
+					ReadyReplicas:  1,
+					DesiredReplicas: 1,
+				})
+			}
+			return out
+		},
 		OnEvent: func(ev engine.LiveEvent) {
 			s.broadcast(ev)
 			if ev.Metric != nil {
@@ -603,6 +636,7 @@ func (s *Server) handleSaveDatasource(w http.ResponseWriter, r *http.Request) {
 	switch req.Kind {
 	case "prometheus":
 		s.promURL = req.URL
+		s.promToken = req.Token
 	case "ollama", "vllm":
 		s.ollamaURL = req.URL
 		if req.Model != "" {
@@ -611,6 +645,36 @@ func (s *Server) handleSaveDatasource(w http.ResponseWriter, r *http.Request) {
 	}
 	s.mu.Unlock()
 	writeJSON(w, http.StatusOK, map[string]any{"saved": true})
+}
+
+func (s *Server) handleListDatasets(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, s.datasets.List())
+}
+
+func (s *Server) handleUploadDataset(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Name string `json:"name"`
+		Mode string `json:"mode"`
+		CSV  string `json:"csv"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	info, err := s.datasets.PutCSV(req.Name, req.Mode, req.CSV)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	_ = s.store.SaveDataset(r.Context(), info)
+	writeJSON(w, http.StatusOK, info)
+}
+
+func (s *Server) handleDeleteDataset(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	s.datasets.Delete(name)
+	_ = s.store.DeleteDataset(r.Context(), name)
+	writeJSON(w, http.StatusOK, map[string]any{"deleted": name})
 }
 
 func (s *Server) handleConnectK8s(w http.ResponseWriter, r *http.Request) {

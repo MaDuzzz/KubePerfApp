@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { clearRun, fetchHealth, fetchState, runAIAnalysis, saveScenario, startRun, stopRun } from './api/client';
+import { clearRun, deleteDataset, fetchHealth, fetchState, runAIAnalysis, saveScenario, startRun, stopRun, uploadDataset } from './api/client';
 import { Sidebar } from './components/Sidebar';
 import type { AppState, HealthInfo, NavPage, ScenarioConfig, ThemeMode } from './types';
 import { AIReportView } from './views/AIReportView';
@@ -127,6 +127,21 @@ export const App: React.FC = () => {
     }
   };
 
+  const handleUploadDataset = async (payload: { name: string; mode: 'random' | 'round_robin'; csv: string }) => {
+    const res = await uploadDataset(payload);
+    if (!res.error) {
+      const fresh = await fetchState();
+      setState(fresh);
+    }
+    return res;
+  };
+
+  const handleDeleteDataset = async (name: string) => {
+    await deleteDataset(name);
+    const fresh = await fetchState();
+    setState(fresh);
+  };
+
   const handleAnalyze = async () => {
     const res = await runAIAnalysis();
     setState((prev) => (prev ? { ...prev, ai_report: res.report, ai_markdown: res.markdown } : prev));
@@ -150,7 +165,16 @@ export const App: React.FC = () => {
         ) : (
           <div key={page} className="page-transition">
             {page === 'builder' ? (
-              <TestBuilderView scenario={state.scenario} onChange={handleScenarioChange} onSave={handleSaveScenario} onStart={handleStart} running={state.running} />
+              <TestBuilderView
+                scenario={state.scenario}
+                datasets={state.datasets ?? []}
+                onChange={handleScenarioChange}
+                onSave={handleSaveScenario}
+                onStart={handleStart}
+                onUploadDataset={handleUploadDataset}
+                onDeleteDataset={handleDeleteDataset}
+                running={state.running}
+              />
             ) : page === 'warroom' ? (
               <WarRoomView
                 state={state}

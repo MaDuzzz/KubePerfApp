@@ -157,6 +157,14 @@ export interface AIReport {
   duration_ms: number;
 }
 
+export interface DatasetInfo {
+  name: string;
+  mode: 'random' | 'round_robin';
+  columns: string[];
+  row_count: number;
+  sample_rows: Record<string, string>[];
+}
+
 export interface AppState {
   run_id: number;
   running: boolean;
@@ -174,6 +182,7 @@ export interface AppState {
   k8s_events: string[];
   ai_report?: AIReport;
   ai_markdown?: string;
+  datasets?: DatasetInfo[];
   allowed_namespaces: string[];
 }
 

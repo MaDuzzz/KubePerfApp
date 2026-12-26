@@ -237,6 +237,28 @@ func (s *Store) SaveDatasource(ctx context.Context, kind, name, url, model strin
 	return err
 }
 
+func (s *Store) SaveDataset(ctx context.Context, info engine.DatasetInfo) error {
+	if s == nil || s.pool == nil {
+		return nil
+	}
+	cols, _ := json.Marshal(info.Columns)
+	samples, _ := json.Marshal(info.SampleRows)
+	_, err := s.pool.Exec(ctx, `
+		INSERT INTO datasets (name, mode, columns_json, row_count, sample_rows)
+		VALUES ($1,$2,$3,$4,$5)
+		ON CONFLICT (name) DO UPDATE SET mode=EXCLUDED.mode, columns_json=EXCLUDED.columns_json, row_count=EXCLUDED.row_count, sample_rows=EXCLUDED.sample_rows
+	`, info.Name, info.Mode, cols, info.RowCount, samples)
+	return err
+}
+
+func (s *Store) DeleteDataset(ctx context.Context, name string) error {
+	if s == nil || s.pool == nil {
+		return nil
+	}
+	_, err := s.pool.Exec(ctx, `DELETE FROM datasets WHERE name=$1`, name)
+	return err
+}
+
 func (s *Store) ListDatasources(ctx context.Context) ([]DatasourceRecord, error) {
 	if s == nil || s.pool == nil {
 		return []DatasourceRecord{}, nil

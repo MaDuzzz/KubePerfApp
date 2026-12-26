@@ -1,4 +1,4 @@
-import type { AIReport, AppState, HealthInfo, ScenarioConfig } from '../types';
+import type { AIReport, AppState, DatasetInfo, HealthInfo, ScenarioConfig } from '../types';
 
 export async function fetchHealth(): Promise<HealthInfo> {
   const res = await fetch('/api/health');
@@ -79,4 +79,17 @@ export async function saveDatasource(payload: { kind: string; name: string; url:
     body: JSON.stringify(payload),
   });
   return res.json();
+}
+
+export async function uploadDataset(payload: { name: string; mode: 'random' | 'round_robin'; csv: string }): Promise<DatasetInfo & { error?: string }> {
+  const res = await fetch('/api/datasets', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return res.json();
+}
+
+export async function deleteDataset(name: string): Promise<void> {
+  await fetch(`/api/datasets/${encodeURIComponent(name)}`, { method: 'DELETE' });
 }
