@@ -1,0 +1,49 @@
+services:
+  timescaledb:
+    image: timescale/timescaledb:latest-pg16
+    container_name: kubepulse-timescaledb
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: kubepulse
+      POSTGRES_USER: kubepulse
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-kubepulse_secret}
+    ports:
+      - "5432:5432"
+    volumes:
+      - timescaledb_data:/var/lib/postgresql/data
+      - ./db/migrations/001_init.sql:/docker-entrypoint-initdb.d/001_init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U kubepulse -d kubepulse"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  perf-app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: kubepulse-perf-app
+    restart: unless-stopped
+    depends_on:
+      timescaledb:
+        condition: service_healthy
+    environment:
+      PORT: "8080"
+      APP_SECRET: ${APP_SECRET:-change-this-to-a-random-32-byte-secret-key}
+      DATABASE_URL: postgres://kubepulse:${POSTGRES_PASSWORD:-kubepulse_secret}@timescaledb:5432/kubepulse?sslmode=disable
+      PROMETHEUS_URL: ${PROMETHEUS_URL:-}
+      OLLAMA_URL: ${OLLAMA_URL:-http://host.docker.internal:11434}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:32b-instruct}
+      ALLOWED_NAMESPACES: ${ALLOWED_NAMESPACES:-payment-core,staging,uat,dev,perf}
+      DEFAULT_SIMULATE: ${DEFAULT_SIMULATE:-true}
+    ports:
+      - "8080:8080"
+    ulimits:
+      nofile:
+        soft: 65535
+        hard: 65535
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+volumes:
+  timescaledb_data:

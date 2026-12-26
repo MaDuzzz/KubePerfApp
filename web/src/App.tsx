@@ -1,0 +1,136 @@
+import React, { useEffect, useState } from 'react';
+import { fetchHealth, fetchState, runAIAnalysis, saveScenario, startRun, stopRun } from './api/client';
+import { Sidebar } from './components/Sidebar';
+import type { AppState, HealthInfo, NavPage, ScenarioConfig, ThemeMode } from './types';
+import { AIReportView } from './views/AIReportView';
+import { SettingsView } from './views/SettingsView';
+import { SpikesView } from './views/SpikesView';
+import { TestBuilderView } from './views/TestBuilderView';
+import { TopologyView } from './views/TopologyView';
+import { WarRoomView } from './views/WarRoomView';
+
+export const App: React.FC = () => {
+  const [page, setPage] = useState<NavPage>('warroom');
+  const [theme, setTheme] = useState<ThemeMode>(() => (localStorage.getItem('kp_theme') as ThemeMode) || 'dark');
+  const [health, setHealth] = useState<HealthInfo | null>(null);
+  const [state, setState] = useState<AppState | null>(null);
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme);
+    localStorage.setItem('kp_theme', theme);
+  }, [theme]);
+
+  useEffect(() => {
+    fetchHealth().then(setHealth).catch(() => {});
+    fetchState().then(setState).catch(() => {});
+
+    const es = new EventSource('/api/stream');
+    es.onmessage = (msg) => {
+      try {
+        const ev = JSON.parse(msg.data);
+        setState((prev) => {
+          if (!prev) return prev;
+          if (ev.type === 'tick') {
+            const metrics = ev.metric ? [...prev.metrics.slice(-119), ev.metric] : prev.metrics;
+            return {
+              ...prev,
+              running: true,
+              run_id: ev.run_id || prev.run_id,
+              status: 'running',
+              metrics,
+              services: ev.services ?? prev.services,
+              edges: ev.edges ?? prev.edges,
+              errors: ev.errors ?? prev.errors,
+              healthy_max_tps: ev.healthy_max_tps ?? prev.healthy_max_tps,
+              degraded_max_tps: ev.degraded_max_tps ?? prev.degraded_max_tps,
+              breaking_point_tps: ev.breaking_point_tps ?? prev.breaking_point_tps,
+            };
+          }
+          if (ev.type === 'anomaly' && ev.anomaly) {
+            return { ...prev, anomalies: [...prev.anomalies, ev.anomaly] };
+          }
+          if (ev.type === 'k8s_event' && ev.k8s_event) {
+            return { ...prev, k8s_events: [...prev.k8s_events, ev.k8s_event] };
+          }
+          if (ev.type === 'finished') {
+            return {
+              ...prev,
+              running: false,
+              status: ev.status || 'completed',
+              stop_reason: ev.stop_reason || prev.stop_reason,
+              errors: ev.errors ?? prev.errors,
+              healthy_max_tps: ev.healthy_max_tps ?? prev.healthy_max_tps,
+              degraded_max_tps: ev.degraded_max_tps ?? prev.degraded_max_tps,
+              breaking_point_tps: ev.breaking_point_tps ?? prev.breaking_point_tps,
+            };
+          }
+          return prev;
+        });
+      } catch {
+        // ignore malformed event
+      }
+    };
+    return () => es.close();
+  }, []);
+
+  const handleStart = async () => {
+    if (!state) return;
+    const res = await startRun(state.scenario);
+    if (res.error) {
+      alert(res.error);
+      return;
+    }
+    setState({ ...state, running: true, run_id: res.run_id ?? state.run_id, status: 'running', metrics: [], errors: [], anomalies: [], k8s_events: [], stop_reason: '' });
+    setPage('warroom');
+  };
+
+  const handleStop = async () => {
+    await stopRun();
+  };
+
+  const handleScenarioChange = (sc: ScenarioConfig) => {
+    setState((prev) => (prev ? { ...prev, scenario: sc } : prev));
+  };
+
+  const handleSaveScenario = async () => {
+    if (!state) return;
+    await saveScenario(state.scenario);
+  };
+
+  const handleAnalyze = async () => {
+    const res = await runAIAnalysis();
+    setState((prev) => (prev ? { ...prev, ai_report: res.report, ai_markdown: res.markdown } : prev));
+    return res;
+  };
+
+  return (
+    <div className="app-shell">
+      <Sidebar
+        active={page}
+        onSelect={setPage}
+        theme={theme}
+        onTheme={setTheme}
+        health={health}
+        running={Boolean(state?.running)}
+        spikeCount={state?.anomalies.length ?? 0}
+      />
+      <main className="main-col">
+        {!state ? (
+          <div style={{ padding: 40, color: 'var(--text-sub)' }}>Đang kết nối KubePulse Perf backend...</div>
+        ) : page === 'builder' ? (
+          <TestBuilderView scenario={state.scenario} onChange={handleScenarioChange} onSave={handleSaveScenario} onStart={handleStart} running={state.running} />
+        ) : page === 'warroom' ? (
+          <WarRoomView state={state} onStop={handleStop} onOpenTopology={() => setPage('topology')} onOpenSpikes={() => setPage('spikes')} />
+        ) : page === 'topology' ? (
+          <TopologyView state={state} onStop={handleStop} onOpenSpikes={() => setPage('spikes')} onOpenAI={() => setPage('ai')} />
+        ) : page === 'spikes' ? (
+          <SpikesView state={state} onOpenAI={() => setPage('ai')} />
+        ) : page === 'ai' ? (
+          <AIReportView state={state} onAnalyze={handleAnalyze} onReTest={handleStart} />
+        ) : (
+          <SettingsView namespace={state.scenario.namespace} />
+        )}
+      </main>
+    </div>
+  );
+};
